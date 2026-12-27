@@ -1178,64 +1178,17 @@ func (r *ServiceSyncReconciler) calculateAddressRangeIPs(
 		return "", nil, fmt.Errorf("address range %q is not defined in DynamicPrefix %q", addressRangeName, dp.Name)
 	}
 
-	// Calculate offset of current IP within its range
-	currentPrefix, err := netip.ParsePrefix(dp.Status.CurrentPrefix)
-	if err != nil {
-		return "", nil, err
-	}
-
 	cfg := prefix.AddressRangeConfig{
 		Name:  rangeSpec.Name,
 		Start: rangeSpec.Start,
 		End:   rangeSpec.End,
 	}
 
-	currentRange, err := prefix.CalculateAddressRange(currentPrefix, cfg)
-	if err != nil {
-		return "", nil, err
-	}
-
-	// Calculate offset from start of range
-	offset, ok := r.calculateIPOffset(currentRange.Start, currentAddr)
-	if !ok {
-		// The Service holds an address below the range it is supposed to come
-		// from -- a pin, or a range narrowed after assignment. There is no
-		// meaningful offset to carry to the historical prefixes, and computing
-		// one anyway produces addresses outside every managed prefix.
-		return "", nil, fmt.Errorf("assigned address %s is below address range %q (starts at %s)",
-			currentAddr, rangeSpec.Name, currentRange.Start)
-	}
-
-	var allIPs []string
-	currentPrefixIP := currentAddr.String()
-
-	// Add current prefix IP
-	allIPs = append(allIPs, currentPrefixIP)
-
-	// Calculate IPs for historical prefixes
-	for i, histEntry := range dp.Status.History {
-		if i >= maxHistory {
-			break
-		}
-
-		histPrefix, err := netip.ParsePrefix(histEntry.Prefix)
-		if err != nil {
-			continue
-		}
-
-		histRange, err := prefix.CalculateAddressRange(histPrefix, cfg)
-		if err != nil {
-			continue
-		}
-
-		histIP, ok := r.offsetAddressWithin(histRange.Start, histRange.End, offset)
-		if !ok {
-			continue
-		}
-		allIPs = append(allIPs, histIP.String())
-	}
-
-	return currentPrefixIP, allIPs, nil
+	return r.rebaseAcrossPrefixes(dp, currentAddr, maxHistory, fmt.Sprintf("address range %q", rangeSpec.Name),
+		func(p netip.Prefix) (netip.Addr, netip.Addr, error) {
+			addressRange, err := prefix.CalculateAddressRange(p, cfg)
+			return addressRange.Start, addressRange.End, err
+		})
 }
 
 // calculateSubnetIPs calculates IPs for subnet mode.
@@ -1259,65 +1212,92 @@ func (r *ServiceSyncReconciler) calculateSubnetIPs(
 		return "", nil, fmt.Errorf("subnet %q is not defined in DynamicPrefix %q", subnetName, dp.Name)
 	}
 
-	// Calculate current subnet
-	currentPrefix, err := netip.ParsePrefix(dp.Status.CurrentPrefix)
-	if err != nil {
-		return "", nil, err
-	}
-
 	cfg := prefix.SubnetConfig{
 		Name:         subnetSpec.Name,
 		Offset:       subnetSpec.Offset,
 		PrefixLength: subnetSpec.PrefixLength,
 	}
 
-	currentSubnet, err := prefix.CalculateSubnet(currentPrefix, cfg)
+	return r.rebaseAcrossPrefixes(dp, currentAddr, maxHistory, fmt.Sprintf("subnet %q", subnetSpec.Name),
+		func(p netip.Prefix) (netip.Addr, netip.Addr, error) {
+			subnet, err := prefix.CalculateSubnet(p, cfg)
+			if err != nil {
+				return netip.Addr{}, netip.Addr{}, err
+			}
+			last, err := lastAddrOfPrefix(subnet.CIDR)
+			return subnet.CIDR.Addr(), last, err
+		})
+}
+
+// rebaseAcrossPrefixes moves an assigned address to the same position in the
+// current prefix's window and in each historical one. windowFor returns the
+// first and last address a range or subnet covers within a given prefix.
+//
+// Right after a rotation the assigned address still belongs to a historical
+// prefix, so its position is looked up in whichever window holds it. Taking the
+// assigned address itself as the current one would keep the Service requesting,
+// and DNS publishing, an address in the prefix that has just been retired.
+//
+// Returns (currentIP, allIPs, error). An address in none of the windows -- a
+// pin, or a range narrowed after assignment -- is an error, which the caller
+// answers by leaving the Service on the address it has.
+func (r *ServiceSyncReconciler) rebaseAcrossPrefixes(
+	dp *dynamicprefixiov1alpha1.DynamicPrefix,
+	assigned netip.Addr,
+	maxHistory int,
+	source string,
+	windowFor func(netip.Prefix) (first, last netip.Addr, err error),
+) (string, []string, error) {
+	type window struct{ first, last netip.Addr }
+
+	currentPrefix, err := netip.ParsePrefix(dp.Status.CurrentPrefix)
+	if err != nil {
+		return "", nil, err
+	}
+	first, last, err := windowFor(currentPrefix)
 	if err != nil {
 		return "", nil, err
 	}
 
-	// Calculate offset from start of subnet
-	offset, ok := r.calculateIPOffset(currentSubnet.CIDR.Addr(), currentAddr)
-	if !ok {
-		return "", nil, fmt.Errorf("assigned address %s is below subnet %q (%s)",
-			currentAddr, subnetSpec.Name, currentSubnet.CIDR)
-	}
-
-	var allIPs []string
-	currentPrefixIP := currentAddr.String()
-
-	// Add current prefix IP
-	allIPs = append(allIPs, currentPrefixIP)
-
-	// Calculate IPs for historical prefixes
-	for i, histEntry := range dp.Status.History {
+	windows := []window{{first, last}}
+	for i, entry := range dp.Status.History {
 		if i >= maxHistory {
 			break
 		}
-
-		histPrefix, err := netip.ParsePrefix(histEntry.Prefix)
+		histPrefix, err := netip.ParsePrefix(entry.Prefix)
 		if err != nil {
 			continue
 		}
-
-		histSubnet, err := prefix.CalculateSubnet(histPrefix, cfg)
+		first, last, err := windowFor(histPrefix)
 		if err != nil {
 			continue
 		}
-
-		histLast, err := lastAddrOfPrefix(histSubnet.CIDR)
-		if err != nil {
-			continue
-		}
-
-		histIP, ok := r.offsetAddressWithin(histSubnet.CIDR.Addr(), histLast, offset)
-		if !ok {
-			continue
-		}
-		allIPs = append(allIPs, histIP.String())
+		windows = append(windows, window{first, last})
 	}
 
-	return currentPrefixIP, allIPs, nil
+	holder := slices.IndexFunc(windows, func(w window) bool {
+		return !assigned.Less(w.first) && !w.last.Less(assigned)
+	})
+	if holder < 0 {
+		return "", nil, fmt.Errorf("assigned address %s is outside %s in the current and historical prefixes",
+			assigned, source)
+	}
+	offset, _ := r.calculateIPOffset(windows[holder].first, assigned)
+
+	allIPs := make([]string, 0, len(windows))
+	for i, w := range windows {
+		addr, ok := r.offsetAddressWithin(w.first, w.last, offset)
+		if !ok {
+			if i == 0 {
+				return "", nil, fmt.Errorf("assigned address %s has no counterpart in %s of the current prefix %s",
+					assigned, source, currentPrefix)
+			}
+			continue
+		}
+		allIPs = append(allIPs, addr.String())
+	}
+
+	return allIPs[0], allIPs, nil
 }
 
 // calculateIPOffset calculates the offset between two IPv6 addresses.

@@ -20,6 +20,7 @@ package controller
 import (
 	"context"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1760,6 +1761,139 @@ func TestCalculateServiceIPsErrorsOnUnknownRangeOrSubnet(t *testing.T) {
 			}
 			if len(allIPs) != 1 || allIPs[0] != "2001:db8:abcd:100::5" {
 				t.Fatalf("allIPs = %v, want exactly the Service's existing IP", allIPs)
+			}
+		})
+	}
+}
+
+// After a rotation the Service still holds an address from the previous prefix.
+// A Service bound to a named range or subnet has to request the matching address
+// in the new prefix, keeping the old one while it drains. Returning the assigned
+// address as "current" leaves both the request and DNS on the retired prefix.
+func TestCalculateServiceIPsRotatesNamedRangeAndSubnet(t *testing.T) {
+	const (
+		rangeName  = "lb"
+		subnetName = "dmz"
+		newPrefix  = "2001:db8:2:100::/56"
+		oldPrefix  = "2001:db8:1:100::/56"
+		olderPfx   = "2001:db8:0:100::/56"
+
+		onNew       = "2001:db8:2:100::f005"
+		onOld       = "2001:db8:1:100::f005"
+		onOlder     = "2001:db8:0:100::f005"
+		onHigher    = "2001:db8:9:100::f005"
+		aboveRange  = "2001:db8:1:100::1:0"
+		unmanaged   = "2001:db8:ffff::f005"
+		otherSubnet = "2001:db8:1:106::42"
+		subnetNew   = "2001:db8:2:105::42"
+		subnetOld   = "2001:db8:1:105::42"
+	)
+
+	tests := []struct {
+		name        string
+		annotation  string
+		value       string
+		assigned    string
+		history     []string
+		maxHistory  int
+		wantCurrent string
+		wantAll     []string
+	}{
+		{
+			name:       "range: address from the previous prefix moves to the new one",
+			annotation: AnnotationServiceAddressRange, value: rangeName,
+			assigned: onOld, history: []string{oldPrefix}, maxHistory: 2,
+			wantCurrent: onNew,
+			wantAll:     []string{onNew, onOld},
+		},
+		{
+			name:       "range: already on the new prefix is stable",
+			annotation: AnnotationServiceAddressRange, value: rangeName,
+			assigned: onNew, history: []string{oldPrefix}, maxHistory: 2,
+			wantCurrent: onNew,
+			wantAll:     []string{onNew, onOld},
+		},
+		{
+			name:       "range: a missed rotation is caught up from older history",
+			annotation: AnnotationServiceAddressRange, value: rangeName,
+			assigned: onOlder, history: []string{oldPrefix, olderPfx}, maxHistory: 2,
+			wantCurrent: onNew,
+			wantAll:     []string{onNew, onOld, onOlder},
+		},
+		{
+			name:       "range: a new prefix numerically below the old one",
+			annotation: AnnotationServiceAddressRange, value: rangeName,
+			assigned: onHigher, history: []string{"2001:db8:9:100::/56"}, maxHistory: 2,
+			wantCurrent: onNew,
+			wantAll:     []string{onNew, onHigher},
+		},
+		{
+			name:       "range: address in the prefix but above the range is left alone",
+			annotation: AnnotationServiceAddressRange, value: rangeName,
+			assigned: aboveRange, history: []string{oldPrefix}, maxHistory: 2,
+			wantCurrent: aboveRange,
+			wantAll:     []string{aboveRange},
+		},
+		{
+			name:       "range: address outside every managed prefix is left alone",
+			annotation: AnnotationServiceAddressRange, value: rangeName,
+			assigned: unmanaged, history: []string{oldPrefix}, maxHistory: 2,
+			wantCurrent: unmanaged,
+			wantAll:     []string{unmanaged},
+		},
+		{
+			name:       "subnet: address from the previous prefix moves to the new one",
+			annotation: AnnotationServiceSubnet, value: subnetName,
+			assigned: subnetOld, history: []string{oldPrefix}, maxHistory: 2,
+			wantCurrent: subnetNew,
+			wantAll:     []string{subnetNew, subnetOld},
+		},
+		{
+			name:       "subnet: address in another subnet of the prefix is left alone",
+			annotation: AnnotationServiceSubnet, value: subnetName,
+			assigned: otherSubnet, history: []string{oldPrefix}, maxHistory: 2,
+			wantCurrent: otherSubnet,
+			wantAll:     []string{otherSubnet},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dp := &dynamicprefixiov1alpha1.DynamicPrefix{
+				ObjectMeta: metav1.ObjectMeta{Name: "wan"},
+				Spec: dynamicprefixiov1alpha1.DynamicPrefixSpec{
+					Transition: &dynamicprefixiov1alpha1.TransitionSpec{
+						Mode:             dynamicprefixiov1alpha1.TransitionModeHA,
+						MaxPrefixHistory: tt.maxHistory,
+					},
+					AddressRanges: []dynamicprefixiov1alpha1.AddressRangeSpec{
+						{Name: rangeName, Start: "::f000", End: "::ffff"},
+					},
+					Subnets: []dynamicprefixiov1alpha1.SubnetSpec{
+						{Name: subnetName, Offset: 5, PrefixLength: 64},
+					},
+				},
+				Status: dynamicprefixiov1alpha1.DynamicPrefixStatus{CurrentPrefix: newPrefix},
+			}
+			for _, h := range tt.history {
+				dp.Status.History = append(dp.Status.History,
+					dynamicprefixiov1alpha1.PrefixHistoryEntry{Prefix: h})
+			}
+			svc := &corev1.Service{ObjectMeta: metav1.ObjectMeta{
+				Name: testLabelApp, Namespace: testNamespace,
+				Annotations: map[string]string{tt.annotation: tt.value},
+			}}
+
+			all, current, err := (&ServiceSyncReconciler{}).calculateServiceIPs(
+				context.Background(), dp, svc, tt.assigned)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if current != tt.wantCurrent {
+				t.Errorf("current = %q, want %q", current, tt.wantCurrent)
+			}
+			if !slices.Equal(all, tt.wantAll) {
+				t.Errorf("all = %v, want %v", all, tt.wantAll)
 			}
 		})
 	}

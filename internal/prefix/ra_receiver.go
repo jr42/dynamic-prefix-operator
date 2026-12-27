@@ -593,7 +593,7 @@ func (r *RAReceiver) handleRouterAdvertisement(ra *ndp.RouterAdvertisement) {
 		// Prefer Global Unicast Addresses over ULA and Link-Local
 		if isGlobalUnicast(addr) {
 			log.V(1).Info("Prefix is Global Unicast", "prefix", pi.Prefix)
-			if bestPrefix == nil || !isGlobalUnicast(bestPrefix.Prefix) {
+			if isBetterPrefix(pi, bestPrefix) {
 				bestPrefix = pi
 			}
 		} else if isULA(addr) {
@@ -610,7 +610,7 @@ func (r *RAReceiver) handleRouterAdvertisement(ra *ndp.RouterAdvertisement) {
 				continue
 			}
 			log.V(1).Info("Prefix is ULA", "prefix", pi.Prefix)
-			if bestPrefix == nil {
+			if isBetterPrefix(pi, bestPrefix) {
 				bestPrefix = pi
 			}
 		} else {
@@ -638,9 +638,41 @@ func (r *RAReceiver) handleRouterAdvertisement(ra *ndp.RouterAdvertisement) {
 		return
 	}
 	prefix := netip.PrefixFrom(bestPrefix.Prefix, int(bestPrefix.PrefixLength)).Masked()
+	if bestPrefix.PreferredLifetime == 0 && r.holdsOtherPrefix(prefix) {
+		log.V(1).Info("Ignoring deprecated prefix: another one is still valid", "prefix", prefix)
+		return
+	}
 	log.V(1).Info("Selected prefix", "prefix", prefix, "validLifetime", bestPrefix.ValidLifetime)
 
 	r.updatePrefix(prefix, bestPrefix.ValidLifetime, bestPrefix.PreferredLifetime)
+}
+
+// isBetterPrefix reports whether candidate should replace best as the prefix to
+// use from one advertisement. A preferred lifetime of zero marks a prefix as
+// deprecated: still valid, but not to be used for anything new (RFC 4862
+// section 5.5.4). Routers advertise the outgoing prefix that way while
+// renumbering, so it loses to any prefix that is not deprecated. After that,
+// global unicast beats unique-local, and otherwise the first one listed wins.
+func isBetterPrefix(candidate, best *ndp.PrefixInformation) bool {
+	if best == nil {
+		return true
+	}
+	if live, bestLive := candidate.PreferredLifetime > 0, best.PreferredLifetime > 0; live != bestLive {
+		return live
+	}
+	return isGlobalUnicast(candidate.Prefix) && !isGlobalUnicast(best.Prefix)
+}
+
+// holdsOtherPrefix reports whether the receiver holds a different prefix whose
+// lease has not run out. The deprecated half of a renumbering can arrive in an
+// advertisement of its own, and must not displace the prefix that replaced it.
+func (r *RAReceiver) holdsOtherPrefix(prefix netip.Prefix) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	held := r.currentPrefix
+	return held != nil && held.Network != prefix &&
+		time.Now().Before(held.ReceivedAt.Add(held.ValidLifetime))
 }
 
 // updatePrefix updates the current prefix and sends an event if changed.
