@@ -1,5 +1,6 @@
 /*
 Copyright 2026 jr42.
+Copyright 2026 PKizzle.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -43,9 +44,14 @@ func NewMockReceiver(source Source) *MockReceiver {
 }
 
 // Start implements Receiver
-func (m *MockReceiver) Start(ctx context.Context) error {
+func (m *MockReceiver) Start(_ context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// Fresh stop channel per run, as the real receivers take: Stop closes this
+	// one, so reusing it made a restart hand out an already-closed channel.
+	if !m.started {
+		m.stopCh = make(chan struct{})
+	}
 	m.started = true
 	return nil
 }
@@ -54,6 +60,12 @@ func (m *MockReceiver) Start(ctx context.Context) error {
 func (m *MockReceiver) Stop() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// Guarded like the real receivers. Without it a second Stop -- which a
+	// composite performs on children it never started -- panicked on a double
+	// close, so a test double behaved worse than the thing it stands in for.
+	if !m.started {
+		return nil
+	}
 	m.started = false
 	close(m.stopCh)
 	return nil
@@ -179,7 +191,7 @@ func (isp *MockISP) GetLeaseTime() time.Duration {
 }
 
 // DelegatePrefix simulates DHCPv6-PD prefix delegation
-func (isp *MockISP) DelegatePrefix(requestedLength int) (netip.Prefix, time.Duration, error) {
+func (isp *MockISP) DelegatePrefix(_ int) (netip.Prefix, time.Duration, error) {
 	isp.mu.RLock()
 	defer isp.mu.RUnlock()
 

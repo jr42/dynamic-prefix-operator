@@ -1,5 +1,6 @@
 /*
 Copyright 2026 jr42.
+Copyright 2026 PKizzle.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -61,21 +62,31 @@ func (c *CompositeReceiver) Start(ctx context.Context) error {
 
 	c.ctx, c.cancel = context.WithCancel(ctx)
 
-	// Start primary receiver
+	// Start primary receiver. Both failure paths must cancel: the parent is the
+	// manager context, which lives for the whole process and retains every
+	// child it is given, and a failing interface is retried every 30s -- so an
+	// uncancelled attempt leaves a cancelCtx behind for good, once per retry.
 	if err := c.primary.Start(c.ctx); err != nil {
+		c.cancel()
 		return err
 	}
 
 	// Start fallback receiver
 	if err := c.fallback.Start(c.ctx); err != nil {
 		_ = c.primary.Stop()
+		c.cancel()
 		return err
 	}
 
+	// Fresh stop channel per run; the constructor's is closed by Stop().
+	c.stopCh = make(chan struct{})
 	c.started = true
 
-	// Start event merging goroutine
-	go c.mergeEvents()
+	// Hand this generation its own context and stop channel. Reading the
+	// fields from inside the goroutine would race with the next Start, which
+	// replaces both under the lock -- the same defect c03e9a7 fixed in the RA
+	// receive loop, in the receiver that wraps it.
+	go c.mergeEvents(c.ctx, c.stopCh)
 
 	return nil
 }
@@ -86,6 +97,12 @@ func (c *CompositeReceiver) Stop() error {
 	defer c.mu.Unlock()
 
 	if !c.started {
+		// A composite that was built and never started still holds whatever its
+		// receivers took at construction -- the DHCPv6-PD half claims its
+		// interface there -- so the stop is forwarded regardless. Stopping a
+		// receiver that never ran is a no-op beyond that release.
+		_ = c.primary.Stop()
+		_ = c.fallback.Stop()
 		return nil
 	}
 
@@ -123,6 +140,31 @@ func (c *CompositeReceiver) CurrentPrefix() *Prefix {
 	return c.fallback.CurrentPrefix()
 }
 
+// LastError reports the primary's failure in preference to the fallback's. A
+// composite serving an RA-derived prefix because DHCPv6-PD keeps failing is
+// working, but not the way it was configured to, and the primary's error is
+// what explains that.
+func (c *CompositeReceiver) LastError() error {
+	if h, ok := c.primary.(AcquisitionHealth); ok {
+		if err := h.LastError(); err != nil {
+			return err
+		}
+	}
+	if h, ok := c.fallback.(AcquisitionHealth); ok {
+		return h.LastError()
+	}
+	return nil
+}
+
+// RARejections reports the fallback's drops: the Router Advertisement half is
+// the only one that validates advertisements.
+func (c *CompositeReceiver) RARejections() (uint64, string) {
+	if stats, ok := c.fallback.(RARejectionStats); ok {
+		return stats.RARejections()
+	}
+	return 0, ""
+}
+
 // Source returns the source of the active receiver.
 func (c *CompositeReceiver) Source() Source {
 	c.mu.RLock()
@@ -138,16 +180,17 @@ func (c *CompositeReceiver) Source() Source {
 	return c.primary.Source() // Default to primary
 }
 
-// mergeEvents reads from both receivers' event channels and forwards to the composite channel.
-func (c *CompositeReceiver) mergeEvents() {
+// mergeEvents reads from both receivers' event channels and forwards to the
+// composite channel until this generation's context or stop channel closes.
+func (c *CompositeReceiver) mergeEvents(ctx context.Context, stopCh <-chan struct{}) {
 	primaryEvents := c.primary.Events()
 	fallbackEvents := c.fallback.Events()
 
 	for {
 		select {
-		case <-c.stopCh:
+		case <-stopCh:
 			return
-		case <-c.ctx.Done():
+		case <-ctx.Done():
 			return
 
 		case event, ok := <-primaryEvents:

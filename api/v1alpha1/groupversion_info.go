@@ -1,5 +1,6 @@
 /*
 Copyright 2026 jr42.
+Copyright 2026 PKizzle.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -16,20 +17,28 @@ limitations under the License.
 
 // Package v1alpha1 contains API Schema definitions for the  v1alpha1 API group.
 // +kubebuilder:object:generate=true
+// +kubebuilder:ac:generate=true
 // +groupName=dynamic-prefix.io
 package v1alpha1
 
 import (
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"sigs.k8s.io/controller-runtime/pkg/scheme"
 )
 
 var (
+	// SchemeGroupVersion is the name the generated apply configurations expect
+	// for GroupVersion; the two are the same value under the two naming
+	// conventions (kubebuilder's and code-generator's).
+	SchemeGroupVersion = schema.GroupVersion{Group: "dynamic-prefix.io", Version: "v1alpha1"}
+
 	// GroupVersion is group version used to register these objects.
 	GroupVersion = schema.GroupVersion{Group: "dynamic-prefix.io", Version: "v1alpha1"}
 
-	// SchemeBuilder is used to add go types to the GroupVersionKind scheme.
-	SchemeBuilder = &scheme.Builder{GroupVersion: GroupVersion}
+	// SchemeBuilder is used to add go types to the GroupVersionKind scheme. It
+	// is apimachinery's builder rather than controller-runtime's, which keeps
+	// this package importable without controller-runtime.
+	SchemeBuilder = runtime.NewSchemeBuilder(addKnownTypes)
 
 	// AddToScheme adds the types in this group-version to the given scheme.
 	AddToScheme = SchemeBuilder.AddToScheme

@@ -19,6 +19,9 @@ CONTAINER_TOOL ?= docker
 SHELL = /usr/bin/env bash -o pipefail
 .SHELLFLAGS = -ec
 
+# Define space for path escaping
+space := $(subst ,, )
+
 .PHONY: all
 all: build
 
@@ -44,10 +47,20 @@ help: ## Display this help.
 .PHONY: manifests
 manifests: controller-gen ## Generate WebhookConfiguration, ClusterRole and CustomResourceDefinition objects.
 	"$(CONTROLLER_GEN)" rbac:roleName=manager-role crd webhook paths="./..." output:crd:artifacts:config=config/crd/bases
+	$(MAKE) sync-chart-crds
+
+.PHONY: sync-chart-crds
+sync-chart-crds: ## Copy the generated CRDs into the Helm chart.
+	# The chart carries its own copy under crds/, and it was kept in step by hand.
+	# helm does not upgrade files in crds/ on `helm upgrade`, so a field missing
+	# from a running cluster is already hard enough to explain without also having
+	# to rule out the repo having drifted.
+	cp config/crd/bases/*.yaml charts/dynamic-prefix-operator/crds/
 
 .PHONY: generate
 generate: controller-gen ## Generate code containing DeepCopy, DeepCopyInto, and DeepCopyObject method implementations.
 	"$(CONTROLLER_GEN)" object:headerFile="hack/boilerplate.go.txt" paths="./..."
+	"$(CONTROLLER_GEN)" applyconfiguration paths="./api/..."
 
 .PHONY: fmt
 fmt: ## Run go fmt against code.
@@ -57,9 +70,37 @@ fmt: ## Run go fmt against code.
 vet: ## Run go vet against code.
 	go vet ./...
 
+# COVERAGE_FLOOR is the total statement coverage the suite must not fall below.
+# Raise it as coverage improves; never lower it to make a change pass.
+COVERAGE_FLOOR ?= 60.0
+
 .PHONY: test
 test: manifests generate fmt vet setup-envtest ## Run tests.
-	KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" go test $$(go list ./... | grep -v /e2e) -coverprofile cover.out
+	# -race because this operator runs receiver goroutines, event forwarders and
+	# a shared verdict cache alongside concurrent reconciles: the bugs worth
+	# catching here are exactly the ones a serial run cannot see.
+	# -covermode=atomic is required with -race.
+	KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" \
+		go test $$(go list ./... | grep -v /e2e) -race -covermode=atomic -coverprofile cover.out
+
+.PHONY: test-coverage
+test-coverage: test ## Run tests and fail if total coverage falls below COVERAGE_FLOOR.
+	@total=$$(go tool cover -func=cover.out | awk '/^total:/ {print $$3}' | tr -d '%'); \
+	echo "total coverage: $$total% (floor $(COVERAGE_FLOOR)%)"; \
+	awk -v t="$$total" -v f="$(COVERAGE_FLOOR)" 'BEGIN { if (t+0 < f+0) { printf("coverage %.1f%% is below the floor of %.1f%%\n", t, f); exit 1 } }'
+
+.PHONY: tidy-check
+tidy-check: ## Fail if go.mod/go.sum are not tidy.
+	# A CI step that runs `go mod tidy` mutates the checkout and can never fail;
+	# this compares against the committed files instead.
+	@cp go.mod go.mod.tidy-check && cp go.sum go.sum.tidy-check
+	@go mod tidy
+	@if ! diff -q go.mod go.mod.tidy-check >/dev/null || ! diff -q go.sum go.sum.tidy-check >/dev/null; then \
+		mv go.mod.tidy-check go.mod; mv go.sum.tidy-check go.sum; \
+		echo "go.mod/go.sum are not tidy; run 'go mod tidy' and commit the result"; \
+		exit 1; \
+	fi
+	@rm -f go.mod.tidy-check go.sum.tidy-check
 
 # TODO(user): To use a different vendor for e2e tests, modify the setup under 'tests/e2e'.
 # The default setup assumes Kind is pre-installed and builds/loads the Manager Docker image locally.
@@ -86,6 +127,10 @@ test-e2e: setup-test-e2e manifests generate fmt vet ## Run the e2e tests. Expect
 	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -v -ginkgo.v
 	$(MAKE) cleanup-test-e2e
 
+.PHONY: load-image-e2e
+load-image-e2e: ## Load the manager image $(IMG) into the e2e Kind cluster
+	$(KIND) load docker-image $(IMG) --name $(KIND_CLUSTER)
+
 .PHONY: cleanup-test-e2e
 cleanup-test-e2e: ## Tear down the Kind cluster used for e2e tests
 	@$(KIND) delete cluster --name $(KIND_CLUSTER)
@@ -111,6 +156,26 @@ helm-lint: ## Lint Helm charts
 helm-template: ## Render Helm chart templates for validation
 	@command -v helm >/dev/null 2>&1 || { echo "Helm is not installed. Please install helm."; exit 1; }
 	helm template test charts/dynamic-prefix-operator
+	# Again with the optional settings filled in. Every `with`-guarded block is skipped by
+	# the default render above, so a template that is broken only when a value is set renders
+	# clean here -- which is how a flag reached the operator with its quotes still attached.
+	helm template test charts/dynamic-prefix-operator \
+		--set config.serviceSync.cacheLabelSelector=dynamic-prefix.io/name \
+		--set 'config.serviceSync.externalDNSTargetAnnotationKeys={external-dns.kubernetes.io/target}' \
+		--set kubevip.enabled=true \
+		--set networkPolicy.enabled=true \
+		--set crowdsec.enabled=true \
+		--set crowdsec.lapiURL=https://crowdsec-service.crowdsec:8080 \
+		--set 'crowdsec.dynamicPrefixes={home-ipv6}' \
+		--set crowdsec.tls.secretName=crowdsec-client-tls \
+		--set crowdsec.lapiService.namespace=crowdsec \
+		--set crowdsec.lapiService.name=crowdsec-service
+	helm template test charts/dynamic-prefix-operator \
+		--set crowdsec.enabled=true \
+		--set crowdsec.lapiURL=https://crowdsec-service.crowdsec:8080 \
+		--set 'crowdsec.dynamicPrefixes={home-ipv6}' \
+		--set crowdsec.passwordSecret.name=crowdsec-machine \
+		--set crowdsec.passwordSecret.machineID=dynamic-prefix-operator
 
 ##@ Build
 
@@ -185,7 +250,9 @@ undeploy: kustomize ## Undeploy controller from the K8s cluster specified in ~/.
 
 ## Location to install dependencies to
 LOCALBIN ?= $(shell pwd)/bin
-$(LOCALBIN):
+# Escape spaces in LOCALBIN
+LOCALBIN_ESC = $(subst $(space),\ ,$(LOCALBIN))
+$(LOCALBIN_ESC):
 	mkdir -p "$(LOCALBIN)"
 
 ## Tool Binaries
@@ -196,9 +263,18 @@ CONTROLLER_GEN ?= $(LOCALBIN)/controller-gen
 ENVTEST ?= $(LOCALBIN)/setup-envtest
 GOLANGCI_LINT = $(LOCALBIN)/golangci-lint
 
+# Escape spaces in tool paths
+KUSTOMIZE_ESC = $(subst $(space),\ ,$(KUSTOMIZE))
+CONTROLLER_GEN_ESC = $(subst $(space),\ ,$(CONTROLLER_GEN))
+ENVTEST_ESC = $(subst $(space),\ ,$(ENVTEST))
+GOLANGCI_LINT_ESC = $(subst $(space),\ ,$(GOLANGCI_LINT))
+
 ## Tool Versions
-KUSTOMIZE_VERSION ?= v5.7.1
-CONTROLLER_TOOLS_VERSION ?= v0.19.0
+# The single pin for kustomize: CI installs it through `make kustomize` so the
+# manifests a release publishes are rendered by the same version `make
+# build-installer` uses locally.
+KUSTOMIZE_VERSION ?= v5.8.1
+CONTROLLER_TOOLS_VERSION ?= v0.21.0
 
 #ENVTEST_VERSION is the version of controller-runtime release branch to fetch the envtest setup script (i.e. release-0.20)
 ENVTEST_VERSION ?= $(shell v='$(call gomodver,sigs.k8s.io/controller-runtime)'; \
@@ -210,15 +286,15 @@ ENVTEST_K8S_VERSION ?= $(shell v='$(call gomodver,k8s.io/api)'; \
   [ -n "$$v" ] || { echo "Set ENVTEST_K8S_VERSION manually (k8s.io/api replace has no tag)" >&2; exit 1; }; \
   printf '%s\n' "$$v" | sed -E 's/^v?[0-9]+\.([0-9]+).*/1.\1/')
 
-GOLANGCI_LINT_VERSION ?= v2.11.4
+GOLANGCI_LINT_VERSION ?= v2.15.0
 .PHONY: kustomize
-kustomize: $(KUSTOMIZE) ## Download kustomize locally if necessary.
-$(KUSTOMIZE): $(LOCALBIN)
+kustomize: $(KUSTOMIZE_ESC) ## Download kustomize locally if necessary.
+$(KUSTOMIZE_ESC): $(LOCALBIN_ESC)
 	$(call go-install-tool,$(KUSTOMIZE),sigs.k8s.io/kustomize/kustomize/v5,$(KUSTOMIZE_VERSION))
 
 .PHONY: controller-gen
-controller-gen: $(CONTROLLER_GEN) ## Download controller-gen locally if necessary.
-$(CONTROLLER_GEN): $(LOCALBIN)
+controller-gen: $(CONTROLLER_GEN_ESC) ## Download controller-gen locally if necessary.
+$(CONTROLLER_GEN_ESC): $(LOCALBIN_ESC)
 	$(call go-install-tool,$(CONTROLLER_GEN),sigs.k8s.io/controller-tools/cmd/controller-gen,$(CONTROLLER_TOOLS_VERSION))
 
 .PHONY: setup-envtest
@@ -230,13 +306,13 @@ setup-envtest: envtest ## Download the binaries required for ENVTEST in the loca
 	}
 
 .PHONY: envtest
-envtest: $(ENVTEST) ## Download setup-envtest locally if necessary.
-$(ENVTEST): $(LOCALBIN)
+envtest: $(ENVTEST_ESC) ## Download setup-envtest locally if necessary.
+$(ENVTEST_ESC): $(LOCALBIN_ESC)
 	$(call go-install-tool,$(ENVTEST),sigs.k8s.io/controller-runtime/tools/setup-envtest,$(ENVTEST_VERSION))
 
 .PHONY: golangci-lint
-golangci-lint: $(GOLANGCI_LINT) ## Download golangci-lint locally if necessary.
-$(GOLANGCI_LINT): $(LOCALBIN)
+golangci-lint: $(GOLANGCI_LINT_ESC) ## Download golangci-lint locally if necessary.
+$(GOLANGCI_LINT_ESC): $(LOCALBIN_ESC)
 	$(call go-install-tool,$(GOLANGCI_LINT),github.com/golangci/golangci-lint/v2/cmd/golangci-lint,$(GOLANGCI_LINT_VERSION))
 
 # go-install-tool will 'go install' any package with custom target and name of binary, if it doesn't exist

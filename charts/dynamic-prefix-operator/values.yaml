@@ -1,15 +1,18 @@
 # Default values for dynamic-prefix-operator.
 
-# -- Number of replicas (only 1 supported due to leader election)
+# -- Number of replicas. Keep 1 for single-pod installs; set 2+ for warm-standby HA with leader election.
 replicaCount: 1
 
 image:
   # -- Container image repository
-  repository: ghcr.io/jr42/dynamic-prefix-operator
+  repository: ghcr.io/pkizzle/dynamic-prefix-operator
   # -- Image pull policy
   pullPolicy: IfNotPresent
   # -- Overrides the image tag (default is the chart appVersion)
-  tag: "main"
+  # Left empty on purpose: a floating default such as "main" would pin every
+  # install to a continuously overwritten tag rather than to the release the
+  # chart was published for.
+  tag: ""
 
 # -- Image pull secrets for private registries
 imagePullSecrets: []
@@ -41,12 +44,19 @@ podLabels: {}
 podSecurityContext:
   runAsNonRoot: false
   runAsUser: 0
+  # RuntimeDefault, not Unconfined: this process holds NET_RAW, optionally runs
+  # in the host network namespace, and parses ICMPv6 and DHCPv6 straight off the
+  # wire. The default profile permits everything the raw sockets need -- the
+  # kustomize install has always used it.
   seccompProfile:
-    type: Unconfined
+    type: RuntimeDefault
 
 # -- Container security context
-# NOTE: NET_RAW is required for the operator to function.
-# It's needed for both RA monitoring (ICMPv6) and DHCPv6-PD (raw sockets).
+# Both capabilities are load-bearing, for different acquisition methods:
+# NET_RAW opens the ICMPv6 socket Router Advertisement monitoring reads, and
+# NET_BIND_SERVICE binds UDP 546, the port RFC 8415 gives DHCPv6 clients. Because
+# `drop: ALL` takes CAP_NET_BIND_SERVICE away from root as well, leaving it out
+# fails the bind with EACCES and the operator never acquires a delegated prefix.
 securityContext:
   allowPrivilegeEscalation: false
   capabilities:
@@ -54,13 +64,14 @@ securityContext:
       - ALL
     add:
       - NET_RAW
+      - NET_BIND_SERVICE
   readOnlyRootFilesystem: true
 
 # -- Resource limits and requests
 resources:
   limits:
     cpu: 500m
-    memory: 128Mi
+    memory: 256Mi
   requests:
     cpu: 10m
     memory: 64Mi
@@ -81,6 +92,12 @@ priorityClassName: ""
 # Operator Configuration
 # ==============================================================================
 config:
+  # -- Use zap development mode (console-friendly, debug-oriented defaults). Keep false for production-oriented cluster logging.
+  logDevelopment: false
+
+  # -- Log encoder (json or console)
+  logEncoder: console
+
   # -- Log level (debug, info, error)
   logLevel: info
 
@@ -93,21 +110,120 @@ config:
     # -- Enable metrics endpoint
     enabled: true
     # -- Metrics bind address
-    bindAddress: ":8080"
+    bindAddress: ":8443"
+    # -- Serve metrics over HTTPS and require the caller to authenticate, with
+    # access decided by TokenReview/SubjectAccessReview. Turning this off exposes
+    # unauthenticated plaintext metrics -- and with hostNetwork enabled that
+    # listener is on the node's own address.
+    secure: true
 
   # -- Health probe configuration
   health:
     # -- Health probe bind address
     bindAddress: ":8081"
 
+  # -- ServiceSync controller configuration
+  serviceSync:
+    # -- Optional label selector limiting the Service informer cache.
+    # Leave empty to preserve backwards-compatible cluster-wide Service cache behavior.
+    # Example: dynamic-prefix.io/name caches only Services labeled with that key.
+    cacheLabelSelector: ""
+
+    # -- Annotation keys to publish the external-dns target under, in precedence
+    # order. external-dns v0.22 changed its default prefix from
+    # `external-dns.alpha.kubernetes.io/` to `external-dns.kubernetes.io/` and
+    # provides no fallback, so the correct key is a property of the external-dns
+    # you run, not of this operator.
+    #
+    # The default writes BOTH, which is safe on every version: an external-dns only
+    # reads the key its own --annotation-prefix names and ignores the other. Set a
+    # single key once your external-dns is settled -- the operator then releases the
+    # other from Services that still carry it, which is how a migration is finished.
+    # Leave empty to use the operator's default.
+    externalDNSTargetAnnotationKeys: []
+
+# ==============================================================================
+# kube-vip cloud provider integration
+# ==============================================================================
+kubevip:
+  # -- Manage the kube-vip cloud provider's pool ConfigMap.
+  # Off by default: enabling it grants the operator write access to ConfigMaps
+  # in the namespace below, which nothing else it does requires. Bind a pool by
+  # annotating that ConfigMap with dynamic-prefix.io/name and
+  # dynamic-prefix.io/kubevip-key (for example cidr-global).
+  enabled: false
+  configMap:
+    # -- Namespace holding the kube-vip pool ConfigMap.
+    namespace: kube-system
+    # -- Name of the kube-vip pool ConfigMap.
+    name: kubevip
+
+# ==============================================================================
+# Prefix list ConfigMaps
+# ==============================================================================
+prefixList:
+  # -- Write the prefixes, one CIDR per line, into one key of annotated
+  # ConfigMaps, for software that reads an allow list from a file. Off by
+  # default: enabling it grants the operator write access to ConfigMaps in the
+  # namespaces below. Bind a ConfigMap by annotating it with
+  # dynamic-prefix.io/name and dynamic-prefix.io/prefix-list-key.
+  enabled: false
+  # -- Namespaces whose ConfigMaps the operator may write. Must not include
+  # kubevip.configMap.namespace when both are enabled.
+  namespaces: []
+
+# ==============================================================================
+# CrowdSec LAPI allow markers
+# ==============================================================================
+crowdsec:
+  # -- Keep one CrowdSec LAPI allow decision per trusted prefix (current and
+  # draining) of the DynamicPrefixes below, for a LAPI profile that skips bans
+  # for the LAN. The credential this needs is full write access to LAPI
+  # decisions: prefer a client certificate over TLS. See "CrowdSec" in the README.
+  enabled: false
+  # -- LAPI base URL, for example https://crowdsec-service.crowdsec:8080.
+  lapiURL: ""
+  # -- Names of the DynamicPrefixes whose prefixes get a marker.
+  dynamicPrefixes: []
+  # -- Markers kept per DynamicPrefix. Beyond it the oldest draining prefixes
+  # lose theirs; the current prefix always keeps its marker.
+  maxMarkers: 3
+  tls:
+    # -- Secret with tls.crt, tls.key and ca.crt (the cert-manager layout).
+    # ca.crt verifies LAPI's server certificate; tls.crt/tls.key log in as a
+    # machine whose OU LAPI must allow (agents_allowed_ou). Renewals are
+    # picked up without a restart.
+    secretName: ""
+    # -- Log in with tls.crt/tls.key. Set false to use the Secret only for
+    # ca.crt, together with passwordSecret.
+    clientCertificate: true
+  # -- Password login instead of a client certificate.
+  passwordSecret:
+    # -- Secret holding the machine password.
+    name: ""
+    # -- Key of the password in that Secret.
+    key: password
+    # -- Machine ID the password belongs to (cscli machines add <id>).
+    machineID: ""
+  # -- LAPI Service. Optional: when set, syncs wait for a ready endpoint and
+  # re-run when its endpoints change, which re-creates markers after a LAPI
+  # restart. Grants a namespaced Role to read EndpointSlices there.
+  lapiService:
+    namespace: ""
+    name: ""
+
 # ==============================================================================
 # Network Configuration
 # ==============================================================================
 network:
   # -- Use host network namespace.
-  # Required for the operator to see Router Advertisements on host interfaces.
-  # When true, the operator pod runs in the host network namespace.
-  hostNetwork: false
+  # Both acquisition methods read the uplink directly: Router Advertisements
+  # arrive on the host's interfaces, and the DHCPv6-PD client sources from the
+  # host interface's link-local address. In a pod network namespace the operator
+  # installs cleanly and then never acquires a prefix, so this defaults on -- the
+  # kustomize install has always set it, and the README states it as a
+  # requirement. Turn it off only for a deployment that acquires no prefix.
+  hostNetwork: true
 
   # -- DNS policy when using hostNetwork (ClusterFirstWithHostNet recommended)
   dnsPolicy: ""
@@ -150,6 +266,19 @@ serviceMonitor:
   metricRelabelings: []
   # -- Relabeling configs
   relabelings: []
+  # -- TLS settings for the scrape when config.metrics.secure is true. The
+  # operator serves a self-signed certificate by default, which is why
+  # verification is off; point this at a CA bundle (for example one issued by
+  # cert-manager) to verify it instead.
+  tlsConfig:
+    insecureSkipVerify: true
+  # -- ServiceAccount Prometheus scrapes with. Setting it makes the chart bind
+  # the metrics-reader ClusterRole to that identity, which authenticated scrapes
+  # need when config.metrics.secure is true. Leave the name empty to create the
+  # role without a binding and grant it yourself.
+  scraperServiceAccount:
+    name: ""
+    namespace: ""
 
 # ==============================================================================
 # CRD Installation

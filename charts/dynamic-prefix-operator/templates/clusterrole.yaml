@@ -78,6 +78,35 @@ rules:
       - patch
       - delete
 
+  # MetalLB IPAddressPool permissions
+  - apiGroups:
+      - metallb.io
+    resources:
+      - ipaddresspools
+    verbs:
+      - get
+      - list
+      - patch
+      - update
+      - watch
+
+  # Calico IPPool permissions. create/delete are needed on top of the usual verbs:
+  # spec.cidr holds exactly one prefix, so a draining prefix has to live in a
+  # separate IPPool that the operator creates when the delegation rotates and
+  # removes once that prefix leaves the history window.
+  - apiGroups:
+      - projectcalico.org
+    resources:
+      - ippools
+    verbs:
+      - create
+      - delete
+      - get
+      - list
+      - patch
+      - update
+      - watch
+
   # Service permissions (for HA mode)
   - apiGroups:
       - ""
@@ -90,25 +119,30 @@ rules:
       - update
       - watch
 
-  # Leader election permissions
-  {{- if .Values.config.leaderElection.enabled }}
+  # Cilium agent DaemonSet, read-only. Used solely to read the agent's image tag
+  # and decide whether this Cilium still needs the L2 announcer nudge; see the
+  # "Cilium L2 announcer nudge" section of the README. Without this rule the
+  # version cannot be determined and the operator nudges unconditionally, which
+  # is correct but redundant on a Cilium that no longer needs it.
   - apiGroups:
-      - coordination.k8s.io
+      - apps
     resources:
-      - leases
+      - daemonsets
     verbs:
-      - create
-      - delete
-      - get
       - list
-      - patch
-      - update
-      - watch
-  {{- end }}
 
-  # Events permissions
+  # Leader election deliberately does NOT appear here. The lease lives in the
+  # release namespace, so it is granted by the namespaced Role in role.yaml --
+  # a cluster-wide grant would let this ServiceAccount delete or overwrite any
+  # Lease in the cluster, including the node heartbeats in kube-node-lease and
+  # the control-plane leader locks in kube-system.
+
+  # Events permissions. Both groups are required: the operator emits through
+  # events.k8s.io/v1, while controller-runtime's leader election still records
+  # to the legacy core/v1 Event API.
   - apiGroups:
       - ""
+      - events.k8s.io
     resources:
       - events
     verbs:

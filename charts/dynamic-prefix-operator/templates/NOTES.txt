@@ -30,7 +30,7 @@ Namespace: {{ .Release.Namespace }}
    kubectl get dynamicprefixes
    kubectl describe dynamicprefix my-prefix
 
-3. Add annotations to Cilium resources you want to sync:
+3. Add annotations to supported pool resources you want to sync:
 
    For CiliumLoadBalancerIPPool (using address range):
 
@@ -43,6 +43,18 @@ Namespace: {{ .Release.Namespace }}
    kubectl annotate ciliumcidrgroup my-group \
      dynamic-prefix.io/name=my-prefix \
      dynamic-prefix.io/address-range=loadbalancers
+
+   For MetalLB IPAddressPool:
+
+   kubectl annotate ipaddresspool -n metallb-system my-pool \
+     dynamic-prefix.io/name=my-prefix \
+     dynamic-prefix.io/address-range=loadbalancers
+
+   For Calico IPPool:
+
+   kubectl annotate ippool my-pool \
+     dynamic-prefix.io/name=my-prefix \
+     dynamic-prefix.io/subnet=loadbalancers
 
 == Supported Annotations ==
 
@@ -57,9 +69,22 @@ Metrics are available at port {{ .Values.config.metrics.bindAddress }}
 {{- if .Values.serviceMonitor.enabled }}
 A ServiceMonitor has been created for Prometheus Operator.
 {{- end }}
+{{- if .Values.config.metrics.secure }}
+
+Metrics are served over HTTPS and every scrape is authorized, so the scraping
+ServiceAccount needs the ClusterRole:
+
+  {{ include "dynamic-prefix-operator.fullname" . }}-metrics-reader
+
+{{- if not .Values.serviceMonitor.scraperServiceAccount.name }}
+Set serviceMonitor.scraperServiceAccount.name (and .namespace) to have this
+chart bind it, or bind it yourself. Without that binding, scrapes authenticate
+and are then denied with 403.
+{{- end }}
+{{- end }}
 {{- end }}
 
 == Documentation ==
 
 For more information, visit:
-https://github.com/jr42/dynamic-prefix-operator
+https://github.com/pkizzle/dynamic-prefix-operator

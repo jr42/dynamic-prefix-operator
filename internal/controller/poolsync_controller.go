@@ -1,5 +1,6 @@
 /*
 Copyright 2026 jr42.
+Copyright 2026 PKizzle.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -18,16 +19,17 @@ package controller
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
-	"reflect"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -36,8 +38,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	dynamicprefixiov1alpha1 "github.com/jr42/dynamic-prefix-operator/api/v1alpha1"
-	"github.com/jr42/dynamic-prefix-operator/internal/prefix"
+	dynamicprefixiov1alpha1 "github.com/pkizzle/dynamic-prefix-operator/api/v1alpha1"
+	"github.com/pkizzle/dynamic-prefix-operator/internal/prefix"
 )
 
 const (
@@ -47,23 +49,38 @@ const (
 	AnnotationSubnet = "dynamic-prefix.io/subnet"
 	// AnnotationAddressRange specifies which address range from status.addressRanges to use (Mode 1).
 	AnnotationAddressRange = "dynamic-prefix.io/address-range"
+	// AnnotationKubevipKey names which key of the kube-vip pool ConfigMap this
+	// binding manages, e.g. "cidr-global" or "range-production".
+	AnnotationKubevipKey = "dynamic-prefix.io/kubevip-key"
+	// AnnotationPrefixListKey names which data key of a prefix list ConfigMap
+	// this binding manages, e.g. "lan-ipv6.lst".
+	AnnotationPrefixListKey = "dynamic-prefix.io/prefix-list-key"
+
 	// AnnotationLastSync is the timestamp set by operator after update.
 	AnnotationLastSync = "dynamic-prefix.io/last-sync"
 )
 
+// Default GVKs used when CiliumVersions is not injected (e.g. in tests).
 var (
-	// CiliumLBIPPoolGVK is the GroupVersionKind for CiliumLoadBalancerIPPool.
-	CiliumLBIPPoolGVK = schema.GroupVersionKind{
-		Group:   "cilium.io",
-		Version: "v2alpha1",
-		Kind:    "CiliumLoadBalancerIPPool",
+	DefaultCiliumLBIPPoolGVK = schema.GroupVersionKind{
+		Group:   ciliumAPIGroup,
+		Version: "v2",
+		Kind:    kindCiliumLoadBalancerIPPool,
 	}
-
-	// CiliumCIDRGroupGVK is the GroupVersionKind for CiliumCIDRGroup.
-	CiliumCIDRGroupGVK = schema.GroupVersionKind{
-		Group:   "cilium.io",
-		Version: "v2alpha1",
-		Kind:    "CiliumCIDRGroup",
+	DefaultCiliumCIDRGroupGVK = schema.GroupVersionKind{
+		Group:   ciliumAPIGroup,
+		Version: "v2",
+		Kind:    kindCiliumCIDRGroup,
+	}
+	DefaultMetalLBIPAddressPoolGVK = schema.GroupVersionKind{
+		Group:   metallbAPIGroup,
+		Version: "v1beta1",
+		Kind:    kindMetalLBIPAddressPool,
+	}
+	DefaultCalicoIPPoolGVK = schema.GroupVersionKind{
+		Group:   calicoAPIGroup,
+		Version: "v3",
+		Kind:    kindCalicoIPPool,
 	}
 )
 
@@ -79,32 +96,101 @@ type poolConfiguration struct {
 	cidr string
 }
 
-// PoolSyncReconciler reconciles Cilium pool resources annotated with dynamic-prefix.io annotations.
+// PoolSyncReconciler reconciles supported pool backend resources annotated with dynamic-prefix.io annotations.
 type PoolSyncReconciler struct {
 	client.Client
-	Scheme *runtime.Scheme
+	Scheme   *runtime.Scheme
+	Recorder events.EventRecorder
+	// CiliumVersions holds the resolved Cilium API versions. If nil, defaults are used.
+	CiliumVersions *CiliumVersions
+	// BackendGVKs holds discovered pool backend resources. If empty, the reconciler
+	// falls back to the default Cilium resources for tests and backward compatibility.
+	BackendGVKs []schema.GroupVersionKind
+	// PrefixListNamespaces enables the prefix list ConfigMap backend for the
+	// ConfigMaps in these namespaces.
+	PrefixListNamespaces []string
+	// KubevipNamespace holds the kube-vip pool ConfigMap. Its Role is granted
+	// there only, so the backend lists ConfigMaps in that namespace.
+	KubevipNamespace string
+
+	// poolState aggregates per-pool sync outcomes into the PoolsSynced condition
+	// on each DynamicPrefix.
+	poolState poolSyncState
+}
+
+// lbIPPoolGVK returns the GVK for CiliumLoadBalancerIPPool.
+func (r *PoolSyncReconciler) lbIPPoolGVK() schema.GroupVersionKind {
+	if r.CiliumVersions != nil {
+		return r.CiliumVersions.LoadBalancerIPPool
+	}
+	return DefaultCiliumLBIPPoolGVK
+}
+
+// cidrGroupGVK returns the GVK for CiliumCIDRGroup.
+func (r *PoolSyncReconciler) cidrGroupGVK() schema.GroupVersionKind {
+	if r.CiliumVersions != nil {
+		return r.CiliumVersions.CIDRGroup
+	}
+	return DefaultCiliumCIDRGroupGVK
 }
 
 // +kubebuilder:rbac:groups=cilium.io,resources=ciliumloadbalancerippools,verbs=get;list;watch;update;patch
 // +kubebuilder:rbac:groups=cilium.io,resources=ciliumcidrgroups,verbs=get;list;watch;update;patch
+// +kubebuilder:rbac:groups=metallb.io,resources=ipaddresspools,verbs=get;list;watch;update;patch
+// Calico needs create/delete on top of the usual verbs: its spec.cidr holds a
+// single prefix, so a draining prefix has to live in a separate IPPool object that
+// the operator creates and removes as the history window moves.
+// +kubebuilder:rbac:groups=projectcalico.org,resources=ippools,verbs=get;list;watch;update;patch;create;delete
 
-// Reconcile handles pool synchronization for annotated Cilium resources.
+// Reconcile handles pool synchronization for annotated backend resources.
+//
+// A reconcile.Request carries only a name, so every backend of matching scope is
+// synced rather than just the first one found. Several backends are cluster-scoped,
+// and stopping at the first match would leave a pool sharing its name with another
+// kind unreconciled -- invisibly, because the other Get succeeds.
 func (r *PoolSyncReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	log := logf.FromContext(ctx)
+	pools, err := r.getPools(ctx, req.NamespacedName)
+	if err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	if len(pools) == 0 {
+		// No backend object of any kind answers to this name any more, so nothing
+		// will ever reconcile it through the success path. Drop whatever failure
+		// state it left behind, or the condition goes on naming a pool that is
+		// gone.
+		r.releasePoolsSyncedEntries(ctx, func(key poolStateKey) bool {
+			return key.pool == req.String()
+		})
+		return ctrl.Result{}, nil
+	}
 
-	// Determine resource type from request
-	// Try to fetch as CiliumLoadBalancerIPPool first
-	pool := &unstructured.Unstructured{}
-	pool.SetGroupVersionKind(CiliumLBIPPoolGVK)
-
-	if err := r.Get(ctx, req.NamespacedName, pool); err != nil {
-		// Try CiliumCIDRGroup
-		pool = &unstructured.Unstructured{}
-		pool.SetGroupVersionKind(CiliumCIDRGroupGVK)
-		if err := r.Get(ctx, req.NamespacedName, pool); err != nil {
-			return ctrl.Result{}, client.IgnoreNotFound(err)
+	var errs []error
+	var result ctrl.Result
+	for _, match := range pools {
+		res, err := r.syncPool(ctx, req, match.pool, match.backend)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		// Keep the soonest requeue any backend asked for.
+		if res.RequeueAfter > 0 && (result.RequeueAfter == 0 || res.RequeueAfter < result.RequeueAfter) {
+			result.RequeueAfter = res.RequeueAfter
 		}
 	}
+	if len(errs) > 0 {
+		return ctrl.Result{}, errors.Join(errs...)
+	}
+	return result, nil
+}
+
+// syncPool reconciles one pool object against its DynamicPrefix.
+func (r *PoolSyncReconciler) syncPool(
+	ctx context.Context,
+	req ctrl.Request,
+	pool *unstructured.Unstructured,
+	backend poolBackend,
+) (ctrl.Result, error) {
+	log := logf.FromContext(ctx)
 
 	// Get annotations
 	annotations := pool.GetAnnotations()
@@ -117,55 +203,207 @@ func (r *PoolSyncReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	addressRangeName, hasAddressRange := annotations[AnnotationAddressRange]
 
 	if !hasName {
-		// No dynamic-prefix.io/name annotation, nothing to do
+		// De-annotated. The operator's entries are still in the pool and the
+		// addresses in them stop being routable at the next rotation, so release
+		// them instead of leaving them to rot.
+		if hasOwnershipRecord(annotations) {
+			return ctrl.Result{}, r.releasePool(ctx, pool, backend, "the dynamic-prefix.io/name annotation was removed")
+		}
 		return ctrl.Result{}, nil
 	}
 
-	log.Info("Syncing pool", "pool", req.Name, "dynamicPrefix", dpName, "subnet", subnetName, "addressRange", addressRangeName)
+	log.Info("Syncing pool", "backend", backend.name(), "pool", req.Name,
+		"dynamicPrefix", dpName, "subnet", subnetName, "addressRange", addressRangeName)
+
+	stateKey := poolStateKey{backend: backend.name(), pool: req.String()}
 
 	// Fetch the referenced DynamicPrefix
 	var dp dynamicprefixiov1alpha1.DynamicPrefix
 	if err := r.Get(ctx, types.NamespacedName{Name: dpName}, &dp); err != nil {
+		if apierrors.IsNotFound(err) {
+			// The DynamicPrefix is gone for good. Retrying cannot bring it back,
+			// and the entries the operator wrote are still in the pool, pointing
+			// at a prefix nothing maintains any more -- so hand them back rather
+			// than error-looping forever with the pool left as it was.
+			if hasOwnershipRecord(annotations) {
+				return ctrl.Result{}, r.releasePool(ctx, pool, backend,
+					fmt.Sprintf("DynamicPrefix %s no longer exists", dpName))
+			}
+			log.V(1).Info("Referenced DynamicPrefix does not exist", "name", dpName)
+			return ctrl.Result{}, nil
+		}
 		log.Error(err, "Failed to get DynamicPrefix", "name", dpName)
+		// Returning nil here hid API failures from
+		// controller_runtime_reconcile_errors_total and replaced
+		// controller-runtime's exponential backoff with a flat 30s retry, so a
+		// permanently failing sync retried forever, invisibly.
+		return ctrl.Result{}, err
+	}
+
+	if dp.Status.CurrentPrefix == "" {
+		// Waiting for the first advertisement, not failing. Treated as an error it
+		// would raise a Warning on every pool, park the condition at False and back
+		// off exponentially through the whole of a fresh install. The DynamicPrefix
+		// watch re-enqueues this pool when the prefix lands; the requeue is only a
+		// backstop.
+		log.V(1).Info("DynamicPrefix has not acquired a prefix yet",
+			"pool", req.Name, "dynamicPrefix", dpName)
 		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
 	}
 
 	// Build pool configurations for current prefix and historical prefixes
 	configs, err := r.buildPoolConfigurations(ctx, &dp, hasAddressRange, addressRangeName, hasSubnet, subnetName)
 	if err != nil {
-		log.Info("Failed to build pool configurations", "error", err.Error())
-		return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
+		// A misspelled address-range or subnet name lands here and never resolves
+		// on its own. Polling silently every 10 seconds left the pool unsynced
+		// with nothing to show for it: no event on the pool, no condition, and
+		// nothing in the error metric. Say so on the object, and let the error
+		// back off rather than spin.
+		emitWarningEvent(r.Recorder, pool, eventReasonPoolSyncFailed,
+			fmt.Sprintf("Cannot build configurations for %s pool %s from DynamicPrefix %s: %v",
+				backend.name(), req.Name, dpName, err))
+		recordPoolSyncFailedMetric(backend.name(), dpName, req.String())
+		r.updatePoolsSyncedCondition(ctx, dpName, stateKey, err)
+		return ctrl.Result{}, fmt.Errorf("failed to build pool configurations for %s: %w", req.Name, err)
 	}
 
-	if len(configs) == 0 {
-		log.Info("No pool configurations generated")
-		return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
-	}
-
+	// Collect all managed prefixes for block preservation logic
 	managedPrefixes := collectManagedPrefixes(&dp)
 
-	// Update the pool based on its type
-	gvk := pool.GetObjectKind().GroupVersionKind()
-	var updateErr error
-
-	switch gvk.Kind {
-	case "CiliumLoadBalancerIPPool":
-		updateErr = r.updateLoadBalancerIPPool(ctx, pool, configs, managedPrefixes)
-	case "CiliumCIDRGroup":
-		// CIDRGroup doesn't support start/end ranges, use CIDR only
-		updateErr = r.updateCIDRGroup(ctx, pool, configs, managedPrefixes)
-	default:
-		log.Info("Unknown pool type", "kind", gvk.Kind)
-		return ctrl.Result{}, nil
-	}
+	updated, updateErr := backend.update(ctx, r, pool, configs, managedPrefixes)
 
 	if updateErr != nil {
 		log.Error(updateErr, "Failed to update pool")
-		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
+		// Surfaced so conflicts retry promptly with backoff and rejected
+		// updates (immutable fields, webhooks) become visible in the metrics --
+		// and on the object, as the build-configuration failure already is:
+		// a webhook rejection is at least as user-visible a cause as a typo.
+		emitWarningEvent(r.Recorder, pool, eventReasonPoolSyncFailed,
+			fmt.Sprintf("Cannot update %s pool %s from DynamicPrefix %s: %v",
+				backend.name(), req.Name, dpName, updateErr))
+		recordPoolSyncFailedMetric(backend.name(), dpName, req.String())
+		r.updatePoolsSyncedCondition(ctx, dpName, stateKey, updateErr)
+		return ctrl.Result{}, updateErr
 	}
 
-	log.Info("Pool synced successfully", "pool", req.Name, "blockCount", len(configs))
+	if updated {
+		log.Info("Pool updated successfully", "backend", backend.name(), "pool", req.Name, "blockCount", len(configs))
+		emitNormalEvent(r.Recorder, pool, eventReasonPoolUpdated,
+			fmt.Sprintf("Synced %s pool %s from DynamicPrefix %s with %d managed configuration(s)",
+				backend.name(), req.Name, dpName, len(configs)))
+	} else {
+		log.Info("Pool already up-to-date", "backend", backend.name(), "pool", req.Name, "blockCount", len(configs))
+	}
+	recordPoolSyncedMetric(backend.name(), dpName, req.String())
+	r.updatePoolsSyncedCondition(ctx, dpName, stateKey, nil)
 	return ctrl.Result{}, nil
+}
+
+// releasePool strips the entries the operator wrote from a pool that is no longer
+// opted in, and removes the records describing them.
+//
+// The records are the only evidence of what was the operator's -- there is no
+// DynamicPrefix left to consult -- so anything not named in them was the user's
+// and is left untouched.
+func (r *PoolSyncReconciler) releasePool(
+	ctx context.Context,
+	pool *unstructured.Unstructured,
+	backend poolBackend,
+	reason string,
+) error {
+	log := logf.FromContext(ctx)
+
+	// Dispatch on the backend that matched, not on which record annotation
+	// happens to be present: the two disagree when a pool carries another
+	// backend's record, and only the backend knows which field its record
+	// describes.
+	changed, err := backend.release(ctx, r, pool)
+	if err != nil {
+		return fmt.Errorf("failed to release %s pool %s: %w", backend.name(), pool.GetName(), err)
+	}
+
+	// Records belonging to other backends are dropped too. Only the matched
+	// backend can undo its own writes, but any record left behind keeps the
+	// object inside the watch filter for a binding that no longer exists.
+	annotations := pool.GetAnnotations()
+	strayRecords := false
+	for _, key := range []string{
+		AnnotationManagedBlocks,
+		AnnotationManagedCIDRs,
+		AnnotationManagedAddresses,
+		AnnotationManagedCIDR,
+		AnnotationManagedKubevipEntries,
+		AnnotationManagedPrefixListEntries,
+		AnnotationLastSync,
+	} {
+		if _, ok := annotations[key]; ok {
+			delete(annotations, key)
+			strayRecords = true
+		}
+	}
+	if !changed && !strayRecords {
+		return nil
+	}
+	pool.SetAnnotations(annotations)
+
+	poolKey := client.ObjectKeyFromObject(pool).String()
+	if err := r.Update(ctx, pool); err != nil {
+		return fmt.Errorf("failed to release pool %s: %w", pool.GetName(), err)
+	}
+	forgetPoolMetrics(backend.name(), poolKey)
+	r.releasePoolsSyncedEntries(ctx, func(key poolStateKey) bool {
+		return key.backend == backend.name() && key.pool == poolKey
+	})
+	log.Info("Released pool entries", "pool", pool.GetName(), "backend", backend.name(), "reason", reason)
+	emitNormalEvent(r.Recorder, pool, eventReasonPoolReleased,
+		fmt.Sprintf("Released the entries this operator wrote to %s pool %s: %s", backend.name(), pool.GetName(), reason))
+	return nil
+}
+
+// poolMatch pairs a fetched pool object with the backend that understands it.
+type poolMatch struct {
+	pool    *unstructured.Unstructured
+	backend poolBackend
+}
+
+// getPools returns every backend object that exists under the requested name.
+//
+// Only backends whose scope matches the request are probed. A reconcile.Request
+// carries no GVK, and the API server drops the namespace when reading a
+// cluster-scoped resource, so probing every backend would let a request for a
+// namespaced pool (MetalLB's IPAddressPool) match a same-named cluster-scoped
+// one (Cilium's CiliumLoadBalancerIPPool).
+//
+// Within a scope the name is still ambiguous: several backends are cluster-scoped,
+// and nothing stops a CiliumLoadBalancerIPPool and a CiliumCIDRGroup from sharing
+// a name. Returning only the first match would leave whichever kind lost the
+// discovery-order race unreconciled, with no error to show for it, so all matches
+// are returned and each is synced independently.
+func (r *PoolSyncReconciler) getPools(ctx context.Context, name types.NamespacedName) ([]poolMatch, error) {
+	var matches []poolMatch
+	var lastErr error
+	wantNamespaced := name.Namespace != ""
+	for _, backend := range r.poolBackends() {
+		if backend.namespaced() != wantNamespaced {
+			continue
+		}
+		pool := &unstructured.Unstructured{}
+		pool.SetGroupVersionKind(backend.gvk())
+		if err := r.Get(ctx, name, pool); err != nil {
+			if client.IgnoreNotFound(err) != nil {
+				lastErr = err
+			}
+			continue
+		}
+		if f, ok := backend.(poolFilter); ok && !f.handles(pool) {
+			continue
+		}
+		matches = append(matches, poolMatch{pool: pool, backend: backend})
+	}
+	if len(matches) == 0 {
+		return nil, lastErr
+	}
+	return matches, nil
 }
 
 // buildPoolConfigurations builds pool configurations for current prefix and historical prefixes.
@@ -202,6 +440,60 @@ func (r *PoolSyncReconciler) getMaxHistory(dp *dynamicprefixiov1alpha1.DynamicPr
 	return 2 // Default
 }
 
+// buildModeConfigs builds the configurations for one named address range or
+// subnet: the current prefix first, then one per historical prefix.
+//
+// Address-range mode and subnet mode differ only in which spec they look up and
+// which calculation they run, so they share this.
+func buildModeConfigs[S any](
+	ctx context.Context,
+	dp *dynamicprefixiov1alpha1.DynamicPrefix,
+	kind, name string,
+	maxHistory int,
+	findSpec func(*dynamicprefixiov1alpha1.DynamicPrefix, string) *S,
+	findInStatus func(*dynamicprefixiov1alpha1.DynamicPrefix, string) *poolConfiguration,
+	calculate func(basePrefix string, spec *S) (poolConfiguration, error),
+) ([]poolConfiguration, error) {
+	log := logf.FromContext(ctx)
+	var configs []poolConfiguration
+
+	spec := findSpec(dp, name)
+
+	// Prefer what status already resolved; fall back to calculating it.
+	currentConfig := findInStatus(dp, name)
+	if currentConfig == nil {
+		if spec == nil {
+			return nil, fmt.Errorf("%s %q not found in status or spec", kind, name)
+		}
+		calculated, err := calculate(dp.Status.CurrentPrefix, spec)
+		if err != nil {
+			return nil, fmt.Errorf("failed to calculate %s for current prefix: %w", kind, err)
+		}
+		currentConfig = &calculated
+	}
+	configs = append(configs, *currentConfig)
+
+	if spec == nil {
+		return configs, nil
+	}
+
+	for i, histEntry := range dp.Status.History {
+		if i >= maxHistory {
+			break
+		}
+		histConfig, err := calculate(histEntry.Prefix, spec)
+		if err != nil {
+			// One unusable historical prefix must not cost the current one.
+			log.V(1).Info("Failed to calculate configuration for historical prefix",
+				"kind", kind, "prefix", histEntry.Prefix, "error", err.Error())
+			continue
+		}
+		configs = append(configs, histConfig)
+	}
+
+	return configs, nil
+}
+
 // buildAddressRangeConfigs builds configurations for address range mode.
 func (r *PoolSyncReconciler) buildAddressRangeConfigs(
 	ctx context.Context,
@@ -209,43 +501,8 @@ func (r *PoolSyncReconciler) buildAddressRangeConfigs(
 	addressRangeName string,
 	maxHistory int,
 ) ([]poolConfiguration, error) {
-	log := logf.FromContext(ctx)
-	var configs []poolConfiguration
-
-	// Find the address range spec
-	rangeSpec := r.findAddressRangeSpec(dp, addressRangeName)
-
-	// Get current config from status or calculate from spec
-	currentConfig := r.findAddressRangeInStatus(dp, addressRangeName)
-	if currentConfig == nil {
-		if rangeSpec == nil {
-			return nil, fmt.Errorf("address range %q not found in status or spec", addressRangeName)
-		}
-		calculated, err := r.calculateAddressRangeConfig(dp.Status.CurrentPrefix, rangeSpec)
-		if err != nil {
-			return nil, fmt.Errorf("failed to calculate address range for current prefix: %w", err)
-		}
-		currentConfig = &calculated
-	}
-	configs = append(configs, *currentConfig)
-
-	// Calculate for historical prefixes
-	if rangeSpec != nil {
-		for i, histEntry := range dp.Status.History {
-			if i >= maxHistory {
-				break
-			}
-			histConfig, err := r.calculateAddressRangeConfig(histEntry.Prefix, rangeSpec)
-			if err != nil {
-				log.V(1).Info("Failed to calculate address range for historical prefix",
-					"prefix", histEntry.Prefix, "error", err.Error())
-				continue
-			}
-			configs = append(configs, histConfig)
-		}
-	}
-
-	return configs, nil
+	return buildModeConfigs(ctx, dp, "address range", addressRangeName, maxHistory,
+		r.findAddressRangeSpec, r.findAddressRangeInStatus, r.calculateAddressRangeConfig)
 }
 
 // buildSubnetConfigs builds configurations for subnet mode.
@@ -255,43 +512,8 @@ func (r *PoolSyncReconciler) buildSubnetConfigs(
 	subnetName string,
 	maxHistory int,
 ) ([]poolConfiguration, error) {
-	log := logf.FromContext(ctx)
-	var configs []poolConfiguration
-
-	// Find the subnet spec
-	subnetSpec := r.findSubnetSpec(dp, subnetName)
-
-	// Get current config from status or calculate from spec
-	currentConfig := r.findSubnetInStatus(dp, subnetName)
-	if currentConfig == nil {
-		if subnetSpec == nil {
-			return nil, fmt.Errorf("subnet %q not found in status or spec", subnetName)
-		}
-		calculated, err := r.calculateSubnetConfig(dp.Status.CurrentPrefix, subnetSpec)
-		if err != nil {
-			return nil, fmt.Errorf("failed to calculate subnet for current prefix: %w", err)
-		}
-		currentConfig = &calculated
-	}
-	configs = append(configs, *currentConfig)
-
-	// Calculate for historical prefixes
-	if subnetSpec != nil {
-		for i, histEntry := range dp.Status.History {
-			if i >= maxHistory {
-				break
-			}
-			histConfig, err := r.calculateSubnetConfig(histEntry.Prefix, subnetSpec)
-			if err != nil {
-				log.V(1).Info("Failed to calculate subnet for historical prefix",
-					"prefix", histEntry.Prefix, "error", err.Error())
-				continue
-			}
-			configs = append(configs, histConfig)
-		}
-	}
-
-	return configs, nil
+	return buildModeConfigs(ctx, dp, "subnet", subnetName, maxHistory,
+		r.findSubnetSpec, r.findSubnetInStatus, r.calculateSubnetConfig)
 }
 
 // buildRawPrefixConfigs builds configurations using raw prefixes (no address range or subnet).
@@ -436,174 +658,161 @@ func (r *PoolSyncReconciler) calculateSubnetConfig(
 // updateLoadBalancerIPPool updates a CiliumLoadBalancerIPPool with the new configurations.
 // It supports both CIDR-based blocks (Mode 2) and start/end address ranges (Mode 1).
 // Multiple blocks are created for current prefix plus historical prefixes.
-func (r *PoolSyncReconciler) updateLoadBalancerIPPool(ctx context.Context, pool *unstructured.Unstructured, configs []poolConfiguration, managedPrefixes []netip.Prefix) error {
-	log := logf.FromContext(ctx)
+// Existing blocks that are not within the operator's managed prefixes (IPv4 blocks,
+// static IPv6 blocks from other prefixes) are preserved.
+func (r *PoolSyncReconciler) updateLoadBalancerIPPool(
+	ctx context.Context,
+	pool *unstructured.Unstructured,
+	configs []poolConfiguration,
+	managedPrefixes []netip.Prefix,
+) (bool, error) {
+	record := parseOwnershipRecord(recordFor(pool, AnnotationManagedBlocks))
 
-	existingBlocks, _, _ := unstructured.NestedSlice(pool.Object, "spec", "blocks")
-	var preservedBlocks []interface{}
-	for _, b := range existingBlocks {
-		block, ok := b.(map[string]interface{})
-		if !ok {
-			continue
-		}
-		if !isManagedBlock(block, managedPrefixes) {
-			preservedBlocks = append(preservedBlocks, block)
-		}
-	}
-
-	// CiliumLoadBalancerIPPool spec.blocks is a list of IP blocks
-	// Format can be either:
-	// - spec.blocks[].cidr for CIDR-based allocation
-	// - spec.blocks[].start + spec.blocks[].stop for address range (Cilium uses "stop" not "end")
-	blocks := make([]interface{}, 0, len(preservedBlocks)+len(configs))
-	blocks = append(blocks, preservedBlocks...)
-
+	// spec.blocks entries are objects: either a cidr, or a start/stop pair
+	// (Cilium spells the upper bound "stop", not "end").
+	desired := make([]ownedEntry, 0, len(configs))
 	for _, config := range configs {
-		var block map[string]interface{}
+		block := map[string]interface{}{"cidr": config.cidr}
 		if config.useAddressRange && config.start != "" && config.end != "" {
-			// Use start/stop for precise address range (Mode 1)
-			block = map[string]interface{}{
-				"start": config.start,
-				"stop":  config.end,
-			}
-		} else {
-			// Use CIDR (Mode 2 or fallback)
-			block = map[string]interface{}{
-				"cidr": config.cidr,
-			}
+			block = map[string]interface{}{"start": config.start, "stop": config.end}
 		}
-		blocks = append(blocks, block)
+		desired = append(desired, ownedEntry{value: block, key: blockKey(block)})
 	}
 
-	// Check if blocks actually changed before updating to avoid feedback loops
-	currentBlocks, _, _ := unstructured.NestedSlice(pool.Object, "spec", "blocks")
-	existingJSON, _ := json.Marshal(currentBlocks)
-	newJSON, _ := json.Marshal(blocks)
-	if reflect.DeepEqual(existingJSON, newJSON) {
-		log.V(2).Info("Pool blocks unchanged, skipping update", "pool", pool.GetName())
-		return nil
-	}
-
-	if err := unstructured.SetNestedField(pool.Object, blocks, "spec", "blocks"); err != nil {
-		return fmt.Errorf("failed to set spec.blocks: %w", err)
-	}
-
-	// Update last-sync annotation only when blocks actually change
-	r.setLastSyncAnnotation(pool)
-
-	return r.Update(ctx, pool)
+	return syncOwnedList(ctx, r, pool, ownedListSync{
+		fields:    []string{fieldSpec, "blocks"},
+		recordKey: AnnotationManagedBlocks,
+		desired:   desired,
+		keyOf:     blockKeyOf,
+		owned: func(existing interface{}) bool {
+			block, ok := existing.(map[string]interface{})
+			if !ok {
+				// Not a shape this backend writes, so not the operator's.
+				return false
+			}
+			return isOwnedBlock(block, record, managedPrefixes)
+		},
+	})
 }
 
 // updateCIDRGroup updates a CiliumCIDRGroup with the new CIDRs.
 // Multiple CIDRs are added for current prefix plus historical prefixes.
-func (r *PoolSyncReconciler) updateCIDRGroup(ctx context.Context, pool *unstructured.Unstructured, configs []poolConfiguration, managedPrefixes []netip.Prefix) error {
-	log := logf.FromContext(ctx)
+// Existing CIDRs that are not within managed prefixes are preserved.
+func (r *PoolSyncReconciler) updateCIDRGroup(
+	ctx context.Context,
+	pool *unstructured.Unstructured,
+	configs []poolConfiguration,
+	managedPrefixes []netip.Prefix,
+) (bool, error) {
+	record := parseOwnershipRecord(recordFor(pool, AnnotationManagedCIDRs))
 
-	existingCIDRs, _, _ := unstructured.NestedSlice(pool.Object, "spec", "externalCIDRs")
-	var preserved []interface{}
-	for _, c := range existingCIDRs {
-		cidrStr, ok := c.(string)
-		if !ok {
-			continue
-		}
-		p, err := netip.ParsePrefix(cidrStr)
-		if err != nil {
-			preserved = append(preserved, c)
-			continue
-		}
-		if !isPrefixManaged(p, managedPrefixes) {
-			preserved = append(preserved, c)
-		}
-	}
-
-	// CiliumCIDRGroup spec.externalCIDRs is a list of CIDR strings
-	externalCIDRs := make([]interface{}, 0, len(preserved)+len(configs))
-	externalCIDRs = append(externalCIDRs, preserved...)
-
+	desired := make([]ownedEntry, 0, len(configs))
 	for _, config := range configs {
-		externalCIDRs = append(externalCIDRs, config.cidr)
+		desired = append(desired, ownedEntry{value: config.cidr, key: canonicalEntry(config.cidr)})
 	}
 
-	// Check if CIDRs actually changed before updating to avoid feedback loops
-	currentCIDRs, _, _ := unstructured.NestedSlice(pool.Object, "spec", "externalCIDRs")
-	existingJSON, _ := json.Marshal(currentCIDRs)
-	newJSON, _ := json.Marshal(externalCIDRs)
-	if reflect.DeepEqual(existingJSON, newJSON) {
-		log.V(2).Info("CIDRGroup unchanged, skipping update", "cidrGroup", pool.GetName())
-		return nil
-	}
-
-	if err := unstructured.SetNestedField(pool.Object, externalCIDRs, "spec", "externalCIDRs"); err != nil {
-		return fmt.Errorf("failed to set spec.externalCIDRs: %w", err)
-	}
-
-	// Update last-sync annotation only when CIDRs actually change
-	r.setLastSyncAnnotation(pool)
-
-	return r.Update(ctx, pool)
+	return syncOwnedList(ctx, r, pool, ownedListSync{
+		fields:    []string{fieldSpec, "externalCIDRs"},
+		recordKey: AnnotationManagedCIDRs,
+		desired:   desired,
+		keyOf:     cidrKeyOf,
+		owned: func(existing interface{}) bool {
+			cidr, ok := existing.(string)
+			if !ok {
+				return false
+			}
+			return isOwnedCIDR(cidr, record, managedPrefixes)
+		},
+	})
 }
 
 // setLastSyncAnnotation sets the last-sync annotation to the current timestamp.
 func (r *PoolSyncReconciler) setLastSyncAnnotation(pool *unstructured.Unstructured) {
+	setPoolAnnotation(pool, AnnotationLastSync, time.Now().UTC().Format(time.RFC3339))
+}
+
+// setPoolAnnotation sets a single annotation on an unstructured pool object,
+// allocating the map if the object has none.
+func setPoolAnnotation(pool *unstructured.Unstructured, key, value string) {
 	annotations := pool.GetAnnotations()
 	if annotations == nil {
 		annotations = make(map[string]string)
 	}
-	annotations[AnnotationLastSync] = time.Now().UTC().Format(time.RFC3339)
+	annotations[key] = value
 	pool.SetAnnotations(annotations)
 }
 
-func isManagedBlock(block map[string]interface{}, managedPrefixes []netip.Prefix) bool {
-	if cidr, ok := block["cidr"].(string); ok {
-		p, err := netip.ParsePrefix(cidr)
-		if err == nil {
-			if isIPv4Block(block) {
-				return false
-			}
-			return isPrefixManaged(p, managedPrefixes)
-		}
-	}
-
-	if start, ok := block["start"].(string); ok {
-		a, err := netip.ParseAddr(start)
-		if err == nil {
-			if isIPv4Block(block) {
-				return false
-			}
-			for _, mp := range managedPrefixes {
-				if mp.Contains(a) {
-					return true
-				}
-			}
-		}
-	}
-
-	return false
-}
-
+// isIPv4Block returns true if a pool block contains an IPv4 address (CIDR, start, or stop).
 func isIPv4Block(block map[string]interface{}) bool {
+	// Check CIDR field
 	if cidr, ok := block["cidr"].(string); ok {
 		p, err := netip.ParsePrefix(cidr)
-		return err == nil && p.Addr().Is4()
+		if err == nil && p.Addr().Is4() {
+			return true
+		}
 	}
-
+	// Check start field
 	if start, ok := block["start"].(string); ok {
 		a, err := netip.ParseAddr(start)
-		return err == nil && a.Is4()
+		if err == nil && a.Is4() {
+			return true
+		}
 	}
-
-	return false
-}
-
-func isPrefixManaged(p netip.Prefix, managedPrefixes []netip.Prefix) bool {
-	for _, mp := range managedPrefixes {
-		if mp.Contains(p.Addr()) || p.Contains(mp.Addr()) {
+	// Check stop field
+	if stop, ok := block["stop"].(string); ok {
+		a, err := netip.ParseAddr(stop)
+		if err == nil && a.Is4() {
 			return true
 		}
 	}
 	return false
 }
 
+// isManagedBlock returns true if a pool block falls within any of the managed prefixes.
+// A block is considered managed if its start address (for start/stop blocks) or
+// the prefix address (for CIDR blocks) is contained within a managed prefix.
+// IPv4 blocks are never considered managed by this operator.
+func isManagedBlock(block map[string]interface{}, managedPrefixes []netip.Prefix) bool {
+	// Check CIDR field
+	if cidr, ok := block["cidr"].(string); ok {
+		p, err := netip.ParsePrefix(cidr)
+		if err == nil {
+			if p.Addr().Is4() {
+				return false
+			}
+			return isPrefixSubsetOfManaged(p, managedPrefixes)
+		}
+	}
+	// Check start field (for start/stop blocks). Both ends must land inside the
+	// same managed prefix: a range that merely starts inside one and runs past its
+	// end covers addresses the operator does not manage, so claiming it would
+	// delete a user's range on the fallback path.
+	if start, ok := block["start"].(string); ok {
+		a, err := netip.ParseAddr(start)
+		if err == nil {
+			if a.Is4() {
+				return false
+			}
+			end := a
+			if stop, ok := block["stop"].(string); ok && stop != "" {
+				parsed, err := netip.ParseAddr(stop)
+				if err != nil || parsed.Is4() {
+					return false
+				}
+				end = parsed
+			}
+			for _, mp := range managedPrefixes {
+				if mp.Contains(a) && mp.Contains(end) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// collectManagedPrefixes returns all prefixes the operator manages for a
+// DynamicPrefix (current + historical).
 func collectManagedPrefixes(dp *dynamicprefixiov1alpha1.DynamicPrefix) []netip.Prefix {
 	var prefixes []netip.Prefix
 	if dp.Status.CurrentPrefix != "" {
@@ -621,42 +830,53 @@ func collectManagedPrefixes(dp *dynamicprefixiov1alpha1.DynamicPrefix) []netip.P
 
 // SetupWithManager sets up the controller with the Manager.
 func (r *PoolSyncReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	backends := r.poolBackends()
+	if len(backends) == 0 {
+		return fmt.Errorf("no pool backends configured")
+	}
+
 	// Create predicate for resources with dynamic-prefix.io/name annotation
 	hasAnnotation := predicate.NewPredicateFuncs(func(obj client.Object) bool {
 		annotations := obj.GetAnnotations()
 		if annotations == nil {
 			return false
 		}
-		_, ok := annotations[AnnotationName]
-		return ok
+		if _, ok := annotations[AnnotationName]; ok {
+			return true
+		}
+		// Also match pools that still hold operator-written entries, so removing
+		// the name annotation delivers one final event to release them instead of
+		// silently stranding them.
+		return hasOwnershipRecord(annotations)
 	})
 
-	// Watch CiliumLoadBalancerIPPool
-	lbIPPool := &unstructured.Unstructured{}
-	lbIPPool.SetGroupVersionKind(CiliumLBIPPoolGVK)
-
-	// Watch CiliumCIDRGroup
-	cidrGroup := &unstructured.Unstructured{}
-	cidrGroup.SetGroupVersionKind(CiliumCIDRGroupGVK)
-
 	// Build controller
+	primary := &unstructured.Unstructured{}
+	primary.SetGroupVersionKind(backends[0].gvk())
 	controllerBuilder := ctrl.NewControllerManagedBy(mgr).
-		Named("poolsync")
+		Named("poolsync").
+		For(primary, builder.WithPredicates(hasAnnotation))
 
-	// Add watch for CiliumLoadBalancerIPPool (if CRD exists)
-	controllerBuilder = controllerBuilder.
-		For(lbIPPool, builder.WithPredicates(hasAnnotation))
+	watched := map[schema.GroupVersionKind]bool{backends[0].gvk(): true}
+	for _, backend := range backends[1:] {
+		// The ConfigMap backends share a GVK; one watch serves both.
+		if watched[backend.gvk()] {
+			continue
+		}
+		watched[backend.gvk()] = true
+		obj := &unstructured.Unstructured{}
+		obj.SetGroupVersionKind(backend.gvk())
+		controllerBuilder = controllerBuilder.
+			Watches(obj, &handler.EnqueueRequestForObject{}, builder.WithPredicates(hasAnnotation))
+	}
 
-	// Add watch for CiliumCIDRGroup
+	// Watch DynamicPrefix and enqueue referencing pools
 	controllerBuilder = controllerBuilder.
-		Watches(cidrGroup, &handler.EnqueueRequestForObject{}, builder.WithPredicates(hasAnnotation))
-
-	// Watch DynamicPrefix and enqueue referencing pools.
-	// Use GenerationChangedPredicate to ignore status-only updates,
-	// which would otherwise create a feedback loop with BGPSyncReconciler.
-	controllerBuilder = controllerBuilder.
-		Watches(&dynamicprefixiov1alpha1.DynamicPrefix{}, handler.EnqueueRequestsFromMapFunc(r.findReferencingPools),
-			builder.WithPredicates(predicate.GenerationChangedPredicate{}))
+		Watches(
+			&dynamicprefixiov1alpha1.DynamicPrefix{},
+			handler.EnqueueRequestsFromMapFunc(r.findReferencingPools),
+			builder.WithPredicates(dynamicPrefixDependentChangePredicate()),
+		)
 
 	return controllerBuilder.Complete(r)
 }
@@ -671,54 +891,34 @@ func (r *PoolSyncReconciler) findReferencingPools(ctx context.Context, obj clien
 	log := logf.FromContext(ctx)
 	var requests []reconcile.Request
 
-	// List CiliumLoadBalancerIPPools
-	lbPoolList := &unstructured.UnstructuredList{}
-	lbPoolList.SetGroupVersionKind(schema.GroupVersionKind{
-		Group:   "cilium.io",
-		Version: "v2alpha1",
-		Kind:    "CiliumLoadBalancerIPPoolList",
-	})
+	for _, backend := range r.poolBackends() {
+		// A namespaced Role grants no cluster-wide list, so such a backend is
+		// listed namespace by namespace.
+		namespaces := []string{""}
+		if l, ok := backend.(namespaceLister); ok {
+			namespaces = l.listNamespaces()
+		}
+		for _, namespace := range namespaces {
+			poolList := &unstructured.UnstructuredList{}
+			poolList.SetGroupVersionKind(ListGVK(backend.gvk()))
 
-	if err := r.List(ctx, lbPoolList); err == nil {
-		for _, pool := range lbPoolList.Items {
-			if annotations := pool.GetAnnotations(); annotations != nil {
-				if annotations[AnnotationName] == dp.Name {
-					requests = append(requests, reconcile.Request{
-						NamespacedName: types.NamespacedName{
-							Name:      pool.GetName(),
-							Namespace: pool.GetNamespace(),
-						},
-					})
+			if err := r.List(ctx, poolList, client.InNamespace(namespace)); err != nil {
+				log.V(1).Info("Failed to list pool backend resources", "backend", backend.name(), "error", err)
+				continue
+			}
+			for _, pool := range poolList.Items {
+				if annotations := pool.GetAnnotations(); annotations != nil {
+					if annotations[AnnotationName] == dp.Name {
+						requests = append(requests, reconcile.Request{
+							NamespacedName: types.NamespacedName{
+								Name:      pool.GetName(),
+								Namespace: pool.GetNamespace(),
+							},
+						})
+					}
 				}
 			}
 		}
-	} else {
-		log.V(1).Info("Failed to list CiliumLoadBalancerIPPools", "error", err)
-	}
-
-	// List CiliumCIDRGroups
-	cidrGroupList := &unstructured.UnstructuredList{}
-	cidrGroupList.SetGroupVersionKind(schema.GroupVersionKind{
-		Group:   "cilium.io",
-		Version: "v2alpha1",
-		Kind:    "CiliumCIDRGroupList",
-	})
-
-	if err := r.List(ctx, cidrGroupList); err == nil {
-		for _, group := range cidrGroupList.Items {
-			if annotations := group.GetAnnotations(); annotations != nil {
-				if annotations[AnnotationName] == dp.Name {
-					requests = append(requests, reconcile.Request{
-						NamespacedName: types.NamespacedName{
-							Name:      group.GetName(),
-							Namespace: group.GetNamespace(),
-						},
-					})
-				}
-			}
-		}
-	} else {
-		log.V(1).Info("Failed to list CiliumCIDRGroups", "error", err)
 	}
 
 	if len(requests) > 0 {

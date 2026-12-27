@@ -1,5 +1,6 @@
 /*
 Copyright 2026 jr42.
+Copyright 2026 PKizzle.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -19,12 +20,12 @@ package prefix
 import (
 	"testing"
 
-	dynamicprefixiov1alpha1 "github.com/jr42/dynamic-prefix-operator/api/v1alpha1"
+	"k8s.io/utils/ptr"
+
+	dynamicprefixiov1alpha1 "github.com/pkizzle/dynamic-prefix-operator/api/v1alpha1"
 )
 
 func TestDefaultReceiverFactory_CreateReceiver(t *testing.T) {
-	factory := NewReceiverFactory()
-
 	tests := []struct {
 		name           string
 		spec           dynamicprefixiov1alpha1.AcquisitionSpec
@@ -36,7 +37,7 @@ func TestDefaultReceiverFactory_CreateReceiver(t *testing.T) {
 			name: "DHCPv6-PD only",
 			spec: dynamicprefixiov1alpha1.AcquisitionSpec{
 				DHCPv6PD: &dynamicprefixiov1alpha1.DHCPv6PDSpec{
-					Interface: "eth0",
+					Interface: testInterface,
 				},
 			},
 			expectedType:   "*prefix.DHCPv6PDReceiver",
@@ -47,8 +48,8 @@ func TestDefaultReceiverFactory_CreateReceiver(t *testing.T) {
 			name: "RA only",
 			spec: dynamicprefixiov1alpha1.AcquisitionSpec{
 				RouterAdvertisement: &dynamicprefixiov1alpha1.RouterAdvertisementSpec{
-					Interface: "eth0",
-					Enabled:   true,
+					Interface: testInterface,
+					Enabled:   ptr.To(true),
 				},
 			},
 			expectedType:   "*prefix.RAReceiver",
@@ -59,11 +60,11 @@ func TestDefaultReceiverFactory_CreateReceiver(t *testing.T) {
 			name: "Both DHCPv6-PD and RA",
 			spec: dynamicprefixiov1alpha1.AcquisitionSpec{
 				DHCPv6PD: &dynamicprefixiov1alpha1.DHCPv6PDSpec{
-					Interface: "eth0",
+					Interface: testInterface,
 				},
 				RouterAdvertisement: &dynamicprefixiov1alpha1.RouterAdvertisementSpec{
-					Interface: "eth0",
-					Enabled:   true,
+					Interface: testInterface,
+					Enabled:   ptr.To(true),
 				},
 			},
 			expectedType:   "*prefix.CompositeReceiver",
@@ -74,11 +75,11 @@ func TestDefaultReceiverFactory_CreateReceiver(t *testing.T) {
 			name: "RA disabled, only DHCPv6-PD",
 			spec: dynamicprefixiov1alpha1.AcquisitionSpec{
 				DHCPv6PD: &dynamicprefixiov1alpha1.DHCPv6PDSpec{
-					Interface: "eth0",
+					Interface: testInterface,
 				},
 				RouterAdvertisement: &dynamicprefixiov1alpha1.RouterAdvertisementSpec{
-					Interface: "eth0",
-					Enabled:   false,
+					Interface: testInterface,
+					Enabled:   ptr.To(false),
 				},
 			},
 			expectedType:   "*prefix.DHCPv6PDReceiver",
@@ -104,7 +105,7 @@ func TestDefaultReceiverFactory_CreateReceiver(t *testing.T) {
 			spec: dynamicprefixiov1alpha1.AcquisitionSpec{
 				RouterAdvertisement: &dynamicprefixiov1alpha1.RouterAdvertisementSpec{
 					Interface: "",
-					Enabled:   true,
+					Enabled:   ptr.To(true),
 				},
 			},
 			wantErr: true,
@@ -113,6 +114,12 @@ func TestDefaultReceiverFactory_CreateReceiver(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			// A factory per case: these are independent scenarios, and one
+			// factory only ever hands out a single DHCPv6-PD client per
+			// interface, so sharing one would make each case depend on the
+			// ones before it.
+			factory := NewReceiverFactory()
+
 			receiver, err := factory.CreateReceiver(tt.spec)
 
 			if (err != nil) != tt.wantErr {
@@ -138,8 +145,6 @@ func TestDefaultReceiverFactory_CreateReceiver(t *testing.T) {
 }
 
 func TestDefaultReceiverFactory_DHCPv6PDPrefixLength(t *testing.T) {
-	factory := NewReceiverFactory()
-
 	tests := []struct {
 		name           string
 		prefixLength   *int
@@ -166,12 +171,12 @@ func TestDefaultReceiverFactory_DHCPv6PDPrefixLength(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			spec := dynamicprefixiov1alpha1.AcquisitionSpec{
 				DHCPv6PD: &dynamicprefixiov1alpha1.DHCPv6PDSpec{
-					Interface:             "eth0",
+					Interface:             testInterface,
 					RequestedPrefixLength: tt.prefixLength,
 				},
 			}
 
-			receiver, err := factory.CreateReceiver(spec)
+			receiver, err := NewReceiverFactory().CreateReceiver(spec)
 			if err != nil {
 				t.Fatalf("CreateReceiver() error = %v", err)
 			}

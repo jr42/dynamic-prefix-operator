@@ -8,106 +8,420 @@ on:
 permissions:
   contents: write
   packages: write
+  pages: write
+  id-token: write
 
 env:
   REGISTRY: ghcr.io
+  HELM_REPO_URL: https://pkizzle.github.io/dynamic-prefix-operator
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
 
       - name: Set up Helm
-        uses: azure/setup-helm@v4
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
         with:
-          version: v3.14.0
+          version: v4.1.1
 
-      - name: Get version from tag
-        id: version
-        run: echo "version=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
-
-      - name: Update Chart version
+      # Through the Makefile rather than a third-party action or a second inline
+      # pin, so the published install.yaml is rendered by the same kustomize a
+      # local `make build-installer` uses.
+      - name: Set up Kustomize
         run: |
-          sed -i "s/^version:.*/version: ${{ steps.version.outputs.version }}/" charts/dynamic-prefix-operator/Chart.yaml
-          sed -i "s/^appVersion:.*/appVersion: \"${{ steps.version.outputs.version }}\"/" charts/dynamic-prefix-operator/Chart.yaml
-          # Update image tag to use the release version
-          sed -i "s/tag:.*/tag: \"v${{ steps.version.outputs.version }}\"/" charts/dynamic-prefix-operator/values.yaml
+          set -euo pipefail
+          make kustomize
+          echo "$PWD/bin" >> "$GITHUB_PATH"
+          ./bin/kustomize version
+
+      # Before anything is published. The release notes are built from this
+      # section further down, and discovering it is missing at that point
+      # leaves the image and the Helm chart pushed for a version that has no
+      # release and never reaches the Pages index.
+      - name: Extract changelog section
+        id: changelog
+        run: |
+          set -euo pipefail
+          VERSION="${{ github.ref_name }}"
+          awk -v version="$VERSION" '
+            $1 == "##" && $2 == version { in_section = 1; next }
+            in_section && /^## / { exit }
+            in_section {
+              if (!seen_content && $0 == "") { next }
+              seen_content = 1
+              print
+            }
+          ' CHANGELOG.md > "$RUNNER_TEMP/changelog-section.md"
+
+          if [[ ! -s "$RUNNER_TEMP/changelog-section.md" ]]; then
+            echo "::error::No CHANGELOG.md entry found for ${VERSION}. Add a '## ${VERSION} - <date>' section before tagging."
+            exit 1
+          fi
+
+      - name: Determine Prerelease Status
+        id: prerelease
+        # specific logic: if version contains a hyphen (e.g. 1.0.0-rc.1), it is a prerelease
+        run: |
+          if [[ "${{ github.ref_name }}" == *"-"* ]]; then
+            echo "is_prerelease=true" >> $GITHUB_OUTPUT
+          else
+            echo "is_prerelease=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Render Chart.yaml from Template
+        run: |
+          # Define paths
+          TEMPLATE_FILE="charts/dynamic-prefix-operator/Chart.template.yaml"
+          CHART_FILE="charts/dynamic-prefix-operator/Chart.yaml"
+          VALUES_FILE="charts/dynamic-prefix-operator/values.yaml"
+          
+          VERSION="${{ github.ref_name }}"
+          IS_PRE="${{ steps.prerelease.outputs.is_prerelease }}"
+
+          # Generate Chart.yaml from template
+          sed -e "s/{{IS_PRERELEASE}}/$IS_PRE/g" \
+              -e "s/{{VERSION}}/$VERSION/g" \
+              -e "s/^version: .*/version: $VERSION/" \
+              -e "s/^appVersion: .*/appVersion: \"$VERSION\"/" \
+              $TEMPLATE_FILE > $CHART_FILE
+
+          # Update image tag in values.yaml to use the release version
+          sed -i "s/tag:.*/tag: \"$VERSION\"/" $VALUES_FILE
+
+      # Done in shell rather than with a third-party action: this job holds
+      # contents:write and packages:write, and lowercasing a string is not worth
+      # an external dependency inside it.
+      - name: Convert repository to lowercase
+        id: repository
+        run: echo "lowercase=$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
 
       - name: Generate install.yaml
         run: |
-          # Install kustomize
-          go install sigs.k8s.io/kustomize/kustomize/v5@latest
-
           # Update image in kustomize
           cd config/manager
-          $(go env GOPATH)/bin/kustomize edit set image controller=${{ env.REGISTRY }}/${{ github.repository }}:v${{ steps.version.outputs.version }}
+          kustomize edit set image controller=${{ env.REGISTRY }}/${{ steps.repository.outputs.lowercase }}:${{ github.ref_name }}
           cd ../..
 
           # Build the full manifest
-          $(go env GOPATH)/bin/kustomize build config/default > install.yaml
+          kustomize build config/default > install.yaml
+
+      # The image is built by a separate workflow triggered by the same tag push,
+      # and it takes considerably longer than this one: the multi-arch build and
+      # the nydus attach run after the plain manifest is pushed. Publishing the
+      # chart first advertises a release whose image does not exist yet, which
+      # fails Artifact Hub's scan ("image not found") and gives anyone installing
+      # immediately an ImagePullBackOff. Wait for the tag to be pullable.
+      #
+      # The tag first appears when the multi-arch manifest is created, well
+      # before the nydus attach replaces it in place, so this does not wait for
+      # the whole dual-image pipeline.
+      - name: Wait for the release image to be published
+        env:
+          IMAGE_REPOSITORY: ${{ steps.repository.outputs.lowercase }}
+          IMAGE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          deadline=$(( SECONDS + 45 * 60 ))
+          attempt=0
+          manifest_file="$(mktemp)"
+          trap 'rm -f "$manifest_file"' EXIT
+
+          while (( SECONDS < deadline )); do
+            attempt=$(( attempt + 1 ))
+
+            token="$(curl -fsS "https://ghcr.io/token?scope=repository:${IMAGE_REPOSITORY}:pull" \
+              | jq -r '.token')"
+            status="$(curl -sS -o "$manifest_file" -w '%{http_code}' \
+              -H "Authorization: Bearer ${token}" \
+              -H 'Accept: application/vnd.oci.image.index.v1+json' \
+              -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json' \
+              -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
+              -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' \
+              "https://ghcr.io/v2/${IMAGE_REPOSITORY}/manifests/${IMAGE_TAG}")"
+
+            if [[ "${status}" == "200" ]]; then
+              # A registry can retain an index after one of its platform
+              # manifests has disappeared. It still returns 200 for the tag,
+              # but neither a kubelet nor Artifact Hub can pull it. Verify
+              # every platform the operator publishes before packaging the
+              # chart that advertises this image.
+              image_ready=true
+              for architecture in amd64 arm64; do
+                digest="$(jq -r --arg architecture "$architecture" '
+                  .manifests[]?
+                  | select(.platform.os == "linux" and .platform.architecture == $architecture)
+                  | .digest
+                ' "$manifest_file" | head -n 1)"
+
+                if [[ -z "$digest" || "$digest" == "null" ]]; then
+                  echo "Attempt ${attempt}: index has no linux/${architecture} manifest yet."
+                  image_ready=false
+                  break
+                fi
+
+                child_status="$(curl -sS -o /dev/null -w '%{http_code}' \
+                  -H "Authorization: Bearer ${token}" \
+                  -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
+                  -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' \
+                  "https://ghcr.io/v2/${IMAGE_REPOSITORY}/manifests/${digest}")"
+
+                if [[ "${child_status}" != "200" ]]; then
+                  echo "Attempt ${attempt}: linux/${architecture} manifest ${digest} returned HTTP ${child_status}."
+                  image_ready=false
+                  break
+                fi
+              done
+
+              if [[ "$image_ready" == "true" ]]; then
+                echo "ghcr.io/${IMAGE_REPOSITORY}:${IMAGE_TAG} and both platform manifests are available after ${attempt} attempt(s)."
+                exit 0
+              fi
+            fi
+
+            echo "Attempt ${attempt}: manifest returned HTTP ${status}; waiting for the image build."
+            sleep 30
+          done
+
+          echo "::error::ghcr.io/${IMAGE_REPOSITORY}:${IMAGE_TAG} did not appear within 45 minutes."
+          echo "::error::Refusing to publish a chart that references an image the registry does not have."
+          exit 1
 
       - name: Package Helm chart
         run: |
           helm package charts/dynamic-prefix-operator --destination .
 
       - name: Log in to Container Registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Convert repository owner to lowercase
+        id: repository_owner
+        run: echo "lowercase=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      # GHCR can answer 404 to the tag request for a manifest it has just
+      # accepted. The push is idempotent, so a retry only applies the tag; the
+      # final lookup confirms the tag exists.
       - name: Push Helm chart to OCI registry
+        env:
+          VERSION: ${{ github.ref_name }}
+          CHART_REPO: oci://${{ env.REGISTRY }}/${{ steps.repository_owner.outputs.lowercase }}/dynamic-prefix-operator/helm
         run: |
-          helm push dynamic-prefix-operator-${{ steps.version.outputs.version }}.tgz oci://${{ env.REGISTRY }}/${{ github.repository_owner }}/dynamic-prefix-operator/helm
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            if helm push "dynamic-prefix-operator-${VERSION}.tgz" "$CHART_REPO"; then
+              break
+            fi
+            if [[ "$attempt" == 5 ]]; then
+              echo "::error::helm push failed five times"
+              exit 1
+            fi
+            sleep $((attempt * 15))
+          done
+          helm show chart "${CHART_REPO}/dynamic-prefix-operator" --version "$VERSION" >/dev/null
 
       - name: Generate release notes
         id: notes
         run: |
-          cat << 'EOF' > release-notes.md
+          VERSION="${{ github.ref_name }}"
+          REPOSITORY="${{ github.repository }}"
+          REPOSITORY_LOWER="${{ steps.repository.outputs.lowercase }}"
+          REPOSITORY_OWNER_LOWER="${{ steps.repository_owner.outputs.lowercase }}"
+
+          CHANGELOG_SECTION="$(cat "$RUNNER_TEMP/changelog-section.md")"
+
+          cat > release-notes.md <<EOF
+          ## Release Highlights
+
+          ${CHANGELOG_SECTION}
+
           ## Installation
 
-          ### Using Helm (recommended)
+          ### Using the Helm repository
 
-          ```bash
+          \`\`\`bash
+          helm repo add dynamic-prefix-operator ${HELM_REPO_URL}
+          helm repo update
           helm install dynamic-prefix-operator \
-            oci://ghcr.io/${{ github.repository_owner }}/dynamic-prefix-operator/helm/dynamic-prefix-operator \
-            --version ${{ steps.version.outputs.version }}
-          ```
+            dynamic-prefix-operator/dynamic-prefix-operator \
+            --version ${VERSION}
+          \`\`\`
+
+          ### Using Helm OCI
+
+          \`\`\`bash
+          helm install dynamic-prefix-operator \
+            oci://ghcr.io/${REPOSITORY_OWNER_LOWER}/dynamic-prefix-operator/helm/dynamic-prefix-operator \
+            --version ${VERSION}
+          \`\`\`
 
           ### Using kubectl
 
-          ```bash
-          kubectl apply -f https://github.com/${{ github.repository }}/releases/download/v${{ steps.version.outputs.version }}/install.yaml
-          ```
+          \`\`\`bash
+          kubectl apply -f https://github.com/${REPOSITORY}/releases/download/${VERSION}/install.yaml
+          \`\`\`
 
           ## Docker Images
 
           Multi-arch images (amd64, arm64) are available at:
 
-          ```
-          ghcr.io/${{ github.repository }}:v${{ steps.version.outputs.version }}
-          ```
+          \`\`\`
+          ghcr.io/${REPOSITORY_LOWER}:${VERSION}
+          \`\`\`
+
+          This tag is a **dual image**: its index carries the standard OCI
+          manifests plus a Nydus manifest per architecture. Ordinary clients
+          (docker, plain containerd) resolve the OCI half exactly as before,
+          while a Nydus-aware snapshotter picks up the accelerated half for
+          lazy, on-demand pulls. There is no separate \`-nydus\` tag anymore.
 
           ## What's Changed
 
-          See the [commit history](https://github.com/${{ github.repository }}/commits/v${{ steps.version.outputs.version }}) for details.
+          See the [commit history](https://github.com/${REPOSITORY_LOWER}/commits/${VERSION}) for details.
           EOF
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${{ github.ref_name }}"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release edit "$tag" --notes-file release-notes.md
+            gh release upload "$tag" install.yaml dynamic-prefix-operator-${{ github.ref_name }}.tgz --clobber
+          else
+            if [[ "${{ steps.prerelease.outputs.is_prerelease }}" == "true" ]]; then
+              gh release create "$tag" \
+                --target "${{ github.sha }}" \
+                --title "$tag" \
+                --notes-file release-notes.md \
+                --prerelease \
+                install.yaml dynamic-prefix-operator-${{ github.ref_name }}.tgz
+            else
+              gh release create "$tag" \
+                --target "${{ github.sha }}" \
+                --title "$tag" \
+                --notes-file release-notes.md \
+                install.yaml dynamic-prefix-operator-${{ github.ref_name }}.tgz
+            fi
+          fi
+
+      - name: Build Helm repository for GitHub Pages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          PAGES_DIR="dist/helm-repo"
+          ASSETS_DIR="dist/chart-assets"
+          CURRENT_TAG="${{ github.ref_name }}"
+
+          rm -rf "$PAGES_DIR" "$ASSETS_DIR"
+          mkdir -p "$PAGES_DIR" "$ASSETS_DIR/$CURRENT_TAG"
+
+          # Keep GitHub Releases as the single host for chart archives while
+          # still publishing a classic Helm index via GitHub Pages.
+          cp "dynamic-prefix-operator-${CURRENT_TAG}.tgz" "$ASSETS_DIR/$CURRENT_TAG/"
+
+          # Backfill the index from all release chart assets so the first Pages
+          # deployment already exposes historical chart versions.
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | while IFS= read -r tag; do
+            [[ -z "$tag" ]] && continue
+            mkdir -p "$ASSETS_DIR/$tag"
+            gh release download "$tag" \
+              --pattern 'dynamic-prefix-operator-*.tgz' \
+              --dir "$ASSETS_DIR/$tag" \
+              --clobber || true
+          done
+
+          rm -f "$PAGES_DIR/index.yaml"
+          shopt -s nullglob
+          found_package=false
+          for release_dir in "$ASSETS_DIR"/*; do
+            [[ -d "$release_dir" ]] || continue
+
+            tag="$(basename "$release_dir")"
+            packages=("$release_dir"/dynamic-prefix-operator-*.tgz)
+            if (( ${#packages[@]} == 0 )); then
+              continue
+            fi
+
+            found_package=true
+            tmpdir="$(mktemp -d)"
+            cp "${packages[@]}" "$tmpdir/"
+
+            package_url="https://github.com/${{ github.repository }}/releases/download/${tag}"
+            if [[ -f "$PAGES_DIR/index.yaml" ]]; then
+              helm repo index "$tmpdir" --url "$package_url" --merge "$PAGES_DIR/index.yaml"
+            else
+              helm repo index "$tmpdir" --url "$package_url"
+            fi
+
+            cp "$tmpdir/index.yaml" "$PAGES_DIR/index.yaml"
+            rm -rf "$tmpdir"
+          done
+
+          if [[ "$found_package" != "true" ]]; then
+            echo "::error::No Helm chart packages found for repository index generation"
+            exit 1
+          fi
+
+          if ! grep -q "https://github.com/${{ github.repository }}/releases/download/" "$PAGES_DIR/index.yaml"; then
+            echo "::error::Helm repository index must point to GitHub release chart assets"
+            exit 1
+          fi
+
+          if compgen -G "$PAGES_DIR/*.tgz" > /dev/null; then
+            echo "::error::GitHub Pages artifact must not duplicate chart archives"
+            exit 1
+          fi
+
+          cp artifacthub-repo.yml "$PAGES_DIR/artifacthub-repo.yml"
+          touch "$PAGES_DIR/.nojekyll"
+          cat > "$PAGES_DIR/README.md" <<EOF
+          # Dynamic Prefix Operator Helm Repository
+
+          Add this repository with:
+
+              helm repo add dynamic-prefix-operator ${HELM_REPO_URL}
+              helm repo update
+
+          Then install the chart with:
+
+              helm install dynamic-prefix-operator dynamic-prefix-operator/dynamic-prefix-operator
+          EOF
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - name: Upload Helm repository Pages artifact
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          body_path: release-notes.md
-          files: |
-            install.yaml
-            dynamic-prefix-operator-${{ steps.version.outputs.version }}.tgz
-          fail_on_unmatched_files: true
+          path: dist/helm-repo
+          include-hidden-files: true
+
+  deploy-pages:
+    needs: release
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - name: Deploy Helm repository to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@cd2ce8fcbc39b97be8ca5fce6e763baed58fa128 # v5.0.0

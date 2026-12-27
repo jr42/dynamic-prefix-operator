@@ -1,5 +1,6 @@
 /*
 Copyright 2026 jr42.
+Copyright 2026 PKizzle.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -14,6 +15,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+// Package prefix acquires delegated IPv6 prefixes over DHCPv6-PD and Router
+// Advertisements and derives the subnets and address ranges inside them.
 package prefix
 
 import (
@@ -25,6 +28,7 @@ import (
 // Source indicates how a prefix was obtained
 type Source string
 
+// Source values.
 const (
 	SourceDHCPv6PD            Source = "dhcpv6-pd"
 	SourceRouterAdvertisement Source = "router-advertisement"
@@ -65,6 +69,7 @@ type Event struct {
 // EventType indicates the type of prefix event
 type EventType string
 
+// EventType values.
 const (
 	EventTypeAcquired EventType = "acquired"
 	EventTypeRenewed  EventType = "renewed"
@@ -72,6 +77,29 @@ const (
 	EventTypeExpired  EventType = "expired"
 	EventTypeFailed   EventType = "failed"
 )
+
+// AcquisitionHealth is implemented by receivers that can say why acquisition
+// is failing. Reconcile asks rather than being told: failure events are not
+// forwarded to it, because a down interface produces one every second and none
+// of them carry anything reconcile acts on. Without this a resource that can
+// never acquire -- no such interface, no server answering, no permission to
+// bind -- is indistinguishable from one still waiting for its first
+// advertisement.
+type AcquisitionHealth interface {
+	// LastError returns the most recent acquisition failure, or nil if the
+	// last attempt succeeded.
+	LastError() error
+}
+
+// RARejectionStats is implemented by receivers that validate Router
+// Advertisements, so the drops can be reported on the resource. A rising count
+// is the only outward sign that something on the link is advertising when it
+// should not be.
+type RARejectionStats interface {
+	// RARejections returns how many advertisements have been dropped and the
+	// most recent reason.
+	RARejections() (total uint64, lastReason string)
+}
 
 // Receiver is the interface for prefix acquisition implementations
 type Receiver interface {
