@@ -1,0 +1,35 @@
+internal/controller/poolsync_controller_test.go
+  s_69e818e9f4612d::t_e02e3a16d6c149 341-353,355-357,359-365,367-375
+  s_69e818e9f4612d::t_4a5c031aad9d2f 354,358,366
+charts/dynamic-prefix-operator/README.md
+  s_69e818e9f4612d::t_9c6f42af659b23 166-168,180
+docs/ARCHITECTURE.md
+  s_69e818e9f4612d::t_9c6f42af659b23 194
+charts/dynamic-prefix-operator/templates/NOTES.txt
+  s_69e818e9f4612d::t_9c6f42af659b23 59-63
+README.md
+  s_69e818e9f4612d::t_d442950de7e76f 164-166
+  s_69e818e9f4612d::t_9c6f42af659b23 119,155-163,167-200
+  s_69e818e9f4612d::t_0cd5f049f27627 201
+CHANGELOG.md
+  s_69e818e9f4612d::t_9c6f42af659b23 10-14
+config/samples/pools_with_annotations.yaml
+  s_69e818e9f4612d::t_9c6f42af659b23 7-10,82
+  s_69e818e9f4612d::t_d442950de7e76f 30-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8a11d86ae5a1975ccfaae6701c378be7664583d8",
+  "prompts": {},
+  "sessions": {
+    "s_69e818e9f4612d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "791b9a35-9622-4e44-8141-b78007122d42",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Jeremias Reith <jeremias.reith@telekom.de>"
+    }
+  }
+}
