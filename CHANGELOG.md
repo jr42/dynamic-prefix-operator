@@ -47,6 +47,15 @@ authorship, and the entries below describe each step in detail.
 - Router Advertisements: a deprecated prefix (preferred lifetime 0) no longer
   wins over one that is still preferred. Routers advertise the outgoing prefix
   this way while renumbering, so the operator could stay on it or switch back.
+- A subnet or address range that does not fit the current prefix no longer keeps
+  its value from the previous one. Before, pools went on handing out addresses
+  that were no longer delegated, and one entry that did not fit held back all the
+  others. Now the entries that fit are updated, and the one that does not is
+  reported in the `Degraded` and `PoolsSynced` conditions.
+- Releasing a Service (removing its `dynamic-prefix.io/name` annotation, deleting
+  the DynamicPrefix or leaving HA mode) also cleans up the
+  `external-dns.kubernetes.io/target` annotation. The old address stayed there
+  and in DNS.
 - The chart and `install.yaml` published with a release now name an image tag
   that exists. Those of v0.0.2 asked for `v0.0.2`, but only `0.0.2` was pushed.
 
@@ -56,6 +65,10 @@ authorship, and the entries below describe each step in detail.
   `kubectl apply --server-side -f https://raw.githubusercontent.com/jr42/dynamic-prefix-operator/v0.1.0/config/crd/bases/dynamic-prefix.io_dynamicprefixes.yaml`
 - **Upgrade the chart together with the image.** The new version needs
   additional RBAC rules.
+- **Check your pools for leftovers once.** v0.0.2 did not record which entries it
+  wrote. Blocks that lie outside every prefix the operator knows, for example from
+  a subnet that does not fit the delegation, look like yours and are kept. Remove
+  them from `spec.blocks` by hand.
 - **Image tags now start with `v`**, for example `v0.1.0`. Existing tags such as
   `0.0.2` stay available.
 - **Metrics moved** from HTTP on port 8080 to authenticated HTTPS on port 8443.
