@@ -1,0 +1,341 @@
+.github/dependabot.yml
+  s_69e818e9f4612d::t_5f78098bca8bc6 1-56
+.github/workflows/backfill-release.yaml
+  s_69e818e9f4612d::t_1f1c4e305b8201 1-412
+.github/workflows/docker.yaml
+  s_69e818e9f4612d::t_ac0a0cf1701b7f 14-19,38-45,48,51,55,69,71,78-80,84,93-98,109,124-126,129-135,137,144,147,155,157,160-162,168-306
+.github/workflows/lint.yml
+  s_69e818e9f4612d::t_70dd14b97e2baf 8-10,17,20,25-42,44-59
+.github/workflows/release.yaml
+  s_69e818e9f4612d::t_e3f2c755b3dcfa 11-12,16,23,28,33,35,37-45,47-52,54-64,66-81,83-106,108-109,112,116-198,205,211-217,219-221,223-234,239-250,253,255-257,259-269,273-275,281-289,293,297-410,412-427
+.github/workflows/security.yml
+  s_69e818e9f4612d::t_8891621fb4583f 1-43
+.github/workflows/test-e2e.yml
+  s_69e818e9f4612d::t_66dbfe4afecd9f 8-10,17,20
+.github/workflows/test.yml
+  s_69e818e9f4612d::t_fd05db532ea7ac 8-10,17,20,24-28,30-39
+.gitignore
+  s_69e818e9f4612d::t_166002528bea0e 31
+.golangci.yml
+  s_69e818e9f4612d::t_293530dfc63f55 4-7,11,15-17,21-23,29-31,40-41,43-70,75-76,79
+CHANGELOG.md
+  s_69e818e9f4612d::t_f8f09b74f4c897 1-699
+CLAUDE.md
+  s_69e818e9f4612d::t_3ce07785f3d399 7,13-15,30,38,40-42,47,49-50,52-53,62-65,74,90
+CONTRIBUTING.md
+  s_69e818e9f4612d::t_9b3202e9753aa9 105,143
+Dockerfile
+  s_69e818e9f4612d::t_5620cccd807428 2-6,32
+LICENSE
+  s_69e818e9f4612d::t_62f061b35ed1e7 178-179
+Makefile
+  s_69e818e9f4612d::t_3c1de2debfbfd1 22-24,50-58,63,73-76,79-103,130-133,159-178,253-255,266-271,273-277,289,291-292,296-297,309-310,314-315
+PROJECT
+  s_69e818e9f4612d::t_9d32929d2fc11b 10,18
+README.md
+  s_69e818e9f4612d::t_ed7df8d73e8048 3-7,28,50,58-65,68,71-81,105-109,123-155,165-166,174,176-208,218,253-262,278-287,290-311,316-317,320-345,351-353,357,363-537,543-773,785-786,788-793,797-805,841-851,859-860,873,881-899,909-915
+SECURITY.md
+  s_69e818e9f4612d::t_4257be71e488df 1-62
+api/v1alpha1/applyconfiguration/api/v1alpha1/acquisitionspec.go
+  s_69e818e9f4612d::t_c706f9da8a527c 1-47
+api/v1alpha1/applyconfiguration/api/v1alpha1/addressrangespec.go
+  s_69e818e9f4612d::t_c6ab4dead897f6 1-50
+api/v1alpha1/applyconfiguration/api/v1alpha1/addressrangestatus.go
+  s_69e818e9f4612d::t_9ab6826f529bf4 1-58
+api/v1alpha1/applyconfiguration/api/v1alpha1/dhcpv6pdspec.go
+  s_69e818e9f4612d::t_cd47310630751b 1-36
+api/v1alpha1/applyconfiguration/api/v1alpha1/dynamicprefix.go
+  s_69e818e9f4612d::t_c967f70b58b3ba 1-275
+api/v1alpha1/applyconfiguration/api/v1alpha1/dynamicprefixspec.go
+  s_69e818e9f4612d::t_8cbd48098237ce 1-70
+api/v1alpha1/applyconfiguration/api/v1alpha1/dynamicprefixstatus.go
+  s_69e818e9f4612d::t_29c3bf537da8a1 1-113
+api/v1alpha1/applyconfiguration/api/v1alpha1/prefixfilterspec.go
+  s_69e818e9f4612d::t_5bb29c8f09e1b3 1-67
+api/v1alpha1/applyconfiguration/api/v1alpha1/prefixhistoryentry.go
+  s_69e818e9f4612d::t_f1da340c6e129c 1-74
+api/v1alpha1/applyconfiguration/api/v1alpha1/routeradvertisementspec.go
+  s_69e818e9f4612d::t_f180fcab53484d 1-65
+api/v1alpha1/applyconfiguration/api/v1alpha1/subnetbgpspec.go
+  s_69e818e9f4612d::t_9b16d8cbb39ccf 1-41
+api/v1alpha1/applyconfiguration/api/v1alpha1/subnetspec.go
+  s_69e818e9f4612d::t_16e61ded38403c 1-61
+api/v1alpha1/applyconfiguration/api/v1alpha1/subnetstatus.go
+  s_69e818e9f4612d::t_97c5a26a18cef9 1-47
+api/v1alpha1/applyconfiguration/api/v1alpha1/transitionspec.go
+  s_69e818e9f4612d::t_bb03d121ed3898 1-45
+api/v1alpha1/applyconfiguration/internal/internal.go
+  s_69e818e9f4612d::t_ec47be69884c70 1-426
+api/v1alpha1/applyconfiguration/utils.go
+  s_69e818e9f4612d::t_9b2d4e609d3816 1-54
+api/v1alpha1/dynamicprefix_types.go
+  s_69e818e9f4612d::t_bc0e99490f04b2 3,22,34-35,42-43,53,62-124,145,148-154,157-188,205-206,212-213,228-230,233,288-289,307-308,335,386-392,402,422-426,438,452-462,472-477
+api/v1alpha1/groupversion_info.go
+  s_69e818e9f4612d::t_e54e35e519e644 3,20,25,30-34,38-41
+api/v1alpha1/zz_generated.deepcopy.go
+  s_69e818e9f4612d::t_da9cbe0ec7366f 5,26,40-45,244-273,282-285,301-310
+artifacthub-repo.yml
+  s_69e818e9f4612d::t_a3f023f5238e7b 1-5
+charts/dynamic-prefix-operator/.helmignore
+  s_69e818e9f4612d::t_b5801bf0a80630 24-25
+charts/dynamic-prefix-operator/Chart.template.yaml
+  s_69e818e9f4612d::t_d8e10398b60573 1-50
+charts/dynamic-prefix-operator/Chart.yaml
+  s_69e818e9f4612d::t_145d5bca3151b5 2,20,22,25-26,31-43
+charts/dynamic-prefix-operator/README.md
+  s_69e818e9f4612d::t_14709609a169d3 9,14-15,21-23,30,32,34-38,42,46,49,51-52,56,59-61,64-70,73,84-85,89,91,98,100,108-109,113-119,126-141,147-150,166-168,182-212
+charts/dynamic-prefix-operator/crds/dynamic-prefix.io_dynamicprefixes.yaml
+  s_69e818e9f4612d::t_9cc976f1d931c4 6,36,79-126,133-140,145,147-167,170-172,188-189,202-203,211-213,254-257,259,272-274,284-285,411-418,436-438
+charts/dynamic-prefix-operator/templates/NOTES.txt
+  s_69e818e9f4612d::t_d449f5bfbf783e 33,47-58,72-84,90
+charts/dynamic-prefix-operator/templates/_helpers.tpl
+  s_69e818e9f4612d::t_665fa727ce4f7e 73-75,77-78
+charts/dynamic-prefix-operator/templates/clusterrole.yaml
+  s_69e818e9f4612d::t_1606be2b157f54 81,83,85,93-96,98,100,110-142,145
+charts/dynamic-prefix-operator/templates/crowdsec-rbac.yaml
+  s_69e818e9f4612d::t_3f13e6fa829194 1-37
+charts/dynamic-prefix-operator/templates/deployment.yaml
+  s_69e818e9f4612d::t_b4806922ada5f2 53,58-59,61-119,127,161-177
+charts/dynamic-prefix-operator/templates/kubevip-rbac.yaml
+  s_69e818e9f4612d::t_8a2618a9e82bb0 1-43
+charts/dynamic-prefix-operator/templates/metrics-auth-rbac.yaml
+  s_69e818e9f4612d::t_cfa5bb0c6c7e7b 1-41
+charts/dynamic-prefix-operator/templates/metrics-reader-rbac.yaml
+  s_69e818e9f4612d::t_11e072b11b00cc 1-40
+charts/dynamic-prefix-operator/templates/networkpolicy.yaml
+  s_69e818e9f4612d::t_38dda8b13ebba0 18-20,22,29-35,52-64
+charts/dynamic-prefix-operator/templates/prefixlist-rbac.yaml
+  s_69e818e9f4612d::t_ba3d720ed11359 1-41
+charts/dynamic-prefix-operator/templates/role.yaml
+  s_69e818e9f4612d::t_8fb7cb5c608547 1-37
+charts/dynamic-prefix-operator/templates/rolebinding.yaml
+  s_69e818e9f4612d::t_ac21dc32104a49 1-17
+charts/dynamic-prefix-operator/templates/service.yaml
+  s_69e818e9f4612d::t_87f5f5e3b5215c 12
+charts/dynamic-prefix-operator/templates/servicemonitor.yaml
+  s_69e818e9f4612d::t_170012c72ddd5c 21-31
+charts/dynamic-prefix-operator/values.yaml
+  s_69e818e9f4612d::t_54fa2e1110c3a3 3,8,12-15,47-50,52,55-59,67,74,95-100,113-118,125-214,220-226,269-281
+cmd/main.go
+  s_69e818e9f4612d::t_5a2af76d1d8aa7 3,18-20,26,28-35,41,43,45-46,48-49,51-52,59-61,70-71,79-84,93-99,118-150,223-241,244,249-254,271-273,275-310,318,324-328,331,333-336,342-411,425-429,435-632
+cmd/main_test.go
+  s_69e818e9f4612d::t_a40e0bf7b2d35e 1-116
+config/crd/bases/dynamic-prefix.io_dynamicprefixes.yaml
+  s_69e818e9f4612d::t_69a0d2716987e1 6,36,79-126,133-140,145,147-167,170-172,188-189,202-203,211-213,254-257,259,272-274,284-285,411-418,436-438
+config/manager/manager.yaml
+  s_69e818e9f4612d::t_d87f186d4860da 53-58,60-63,74-76,87,89-92
+config/rbac/kubevip_role.yaml
+  s_69e818e9f4612d::t_cdc3ec8ca3f151 1-45
+config/rbac/role.yaml
+  s_69e818e9f4612d::t_07df4255cd5bc9 17-30,80-101
+config/samples/network_v1alpha1_dynamicprefix.yaml
+  s_69e818e9f4612d::t_2d34c8c53c0109 91-94,109-111,114,116-117
+config/samples/pools_with_annotations.yaml
+  s_69e818e9f4612d::t_ce2e7ae444981b 97-175
+docs/ARCHITECTURE.md
+  s_69e818e9f4612d::t_d98b835acf1b8a 8,22,72-78,109-110,118,154-168,181,186-187,209-229,238,241-252,258,268-269,281-285,296,307,309-316,328,331,337,340-359,408,419-424,433-438,444-473
+docs/IMPLEMENTATION_PLAN.md
+  s_69e818e9f4612d::t_048d29d0752c68 41,46,51-56,61-65,67,137,147,187,213-216,230-231,252,281,285,345-346,348,351-352,355-356,360-364,371-375,379-380,385,387-391,420-426,486-488,507-520,523-524,533,541-544,548-549,603,607-612,627-630
+docs/cilium-l2announcer-bug-report.md
+  s_69e818e9f4612d::t_2bca8625e6f367 1-259
+docs/design-bgp-subnet-advertisement.md
+  s_69e818e9f4612d::t_a4fcdb4017ec2c 5,13,19,51
+docs/prefix-acquisition-modes.md
+  s_69e818e9f4612d::t_b8094d88e0f9c6 145,147-272
+go.mod
+  s_69e818e9f4612d::t_e9316c96ee31bd 1,5-6,8-9,12-21,25,29,31-32,34,39-52,57,59,63,68-73,77-86,88-99,101-105,107-114
+go.sum
+  s_69e818e9f4612d::t_eb3c74e5352a7b 1-4,11-12,18-21,26-27,32-37,39-40,45-78,81-82,94-95,98-99,109-110,121-122,125-126,135-138,144-155,157-160,172-181,186-207,212-215,217-228,230-239,242-251,255-256,262-287,290-291
+hack/boilerplate.go.txt
+  s_69e818e9f4612d::t_1a7e548d175bec 3
+hack/check-install-parity.sh
+  s_69e818e9f4612d::t_357c15599d5955 1-140
+internal/controller/acquisitionhealth_test.go
+  s_69e818e9f4612d::t_9cb479af0f8af3 1-252
+internal/controller/bgpsync_controller.go
+  s_69e818e9f4612d::t_6afe0136fd74df 3,22,25,39-40,43-48,66-83,107-113,120,127,133,136-138,142-144,156-164,189,202-203,212,235-236,261,280-287,338,360-368,374-376,378-381,384-387,401-405,414,423-427,432-436,444,448,452-453,455,460
+internal/controller/bgpsync_controller_test.go
+  s_69e818e9f4612d::t_9be98a7efa7d9f 3,31,36,47-48,62-63,83,87,102,120,131,137,150-165,183-185,187-188,221-222,239,243,302-303,321,325,343,353,378,394-395,406,412-413,418,423,429,432-433,443,453,462,473-474,476-477,481,490,499,511,517-518,533,537,547,557,565,570-572,576-580,609,615-616,621,629,632-633,643,653,661,692,698-699,704,714,717-719,728-731,734-735,738,741,752,762,770-771,786,792-793,798,808,811-812,821-827,830-831,834,845,855,864,871,888-889,902-903,907,943,955,970,990,1029,1040,1044,1049,1055,1061,1081,1114,1118-1119,1122-1124,1126-1128,1130-1131,1154
+internal/controller/ciliuml2nudge.go
+  s_69e818e9f4612d::t_b2c6d7c565bb8e 1-302
+internal/controller/ciliuml2nudge_test.go
+  s_69e818e9f4612d::t_924bc3d55f42a6 1-468
+internal/controller/ciliumversions.go
+  s_69e818e9f4612d::t_e07f6ccc18f78b 1-393
+internal/controller/ciliumversions_test.go
+  s_69e818e9f4612d::t_a276b1f2fa06aa 1-497
+internal/controller/conditions_apply.go
+  s_69e818e9f4612d::t_ba91546274b644 1-77
+internal/controller/crowdsec_controller.go
+  s_69e818e9f4612d::t_a2a81912e0d6d1 1-333
+internal/controller/crowdsec_controller_test.go
+  s_69e818e9f4612d::t_9826390fa21ee4 1-624
+internal/controller/crowdsec_lapi.go
+  s_69e818e9f4612d::t_2e338ddbd9e5d5 1-439
+internal/controller/crowdsec_live_test.go
+  s_69e818e9f4612d::t_28ec6571e739b8 1-88
+internal/controller/dns_target_ordering_test.go
+  s_69e818e9f4612d::t_402116814785a1 1-112
+internal/controller/dynamicprefix_controller.go
+  s_69e818e9f4612d::t_c6fef0b19a3275 3,18-19,25,27,31-32,36-37,39,42-43,45-47,49-51,56-62,76,82-112,118-123,130-131,141-151,177-178,185-186,192-198,202-217,223-243,245-246,248-258,264,270-273,277,301-309,314-315,319,321-323,327-444,446-451,454,457,465-477,480-505,509-517,521-522,527-541,545-600,614,618-622,641-651,655-657,665-668,703-707,713-722,725,727-730,733-744,753,755-759,766-767,772-778,790-835,871-900,902-914,918-929
+internal/controller/dynamicprefix_controller_test.go
+  s_69e818e9f4612d::t_943819cacd194d 3,23,30,33-34,55,60,65,76,80,86,114,117-119,121-138,157,162,175,179,185,201,203-210,213,223-224,226,228-235,254,304,352-454
+internal/controller/dynamicprefix_predicates.go
+  s_69e818e9f4612d::t_cd5bab52694102 1-90
+internal/controller/dynamicprefix_predicates_test.go
+  s_69e818e9f4612d::t_5142440d2c76ac 1-149
+internal/controller/events.go
+  s_69e818e9f4612d::t_602b2f24b7e1a1 1-86
+internal/controller/externaldns_prefix_migration_test.go
+  s_69e818e9f4612d::t_076277cbfc1ce5 1-191
+internal/controller/fixtures_test.go
+  s_69e818e9f4612d::t_a34b9a8c749992 1-106
+internal/controller/kubevip_backend.go
+  s_69e818e9f4612d::t_661158d996fe57 1-339
+internal/controller/kubevip_backend_test.go
+  s_69e818e9f4612d::t_e267af410add06 1-404
+internal/controller/lbprovider_test.go
+  s_69e818e9f4612d::t_2b0b983546e0c3 1-131
+internal/controller/leaderelection_logger.go
+  s_69e818e9f4612d::t_433df2bb29b9c6 1-96
+internal/controller/leaderelection_logger_test.go
+  s_69e818e9f4612d::t_950d6911ba4b8f 1-135
+internal/controller/metrics.go
+  s_69e818e9f4612d::t_480bff44d3f56e 1-215
+internal/controller/notacquired_test.go
+  s_69e818e9f4612d::t_ba876a30915649 1-142
+internal/controller/ownedlist.go
+  s_69e818e9f4612d::t_8e47ea36b6af0f 1-153
+internal/controller/ownership.go
+  s_69e818e9f4612d::t_646a9923804642 1-306
+internal/controller/ownership_gaps_test.go
+  s_69e818e9f4612d::t_74ca5b56a321b9 1-966
+internal/controller/ownership_test.go
+  s_69e818e9f4612d::t_0420178d1f187c 1-625
+internal/controller/poolsync_backends.go
+  s_69e818e9f4612d::t_4ea66563d2f756 1-760
+internal/controller/poolsync_condition.go
+  s_69e818e9f4612d::t_a17fe444d8df14 1-226
+internal/controller/poolsync_condition_test.go
+  s_69e818e9f4612d::t_1850cd3d4453a7 1-194
+internal/controller/poolsync_controller.go
+  s_69e818e9f4612d::t_39ddfed141c795 3,22,27,32,41-42,52-58,63,65-83,99,102-134,139-150,152-165,167-177,180-193,206-211,215-218,223-234,236-250,257-273,275-295,297-300,302-314,316-322,325-342,344-347,349-406,443-448,451,453-455,460,462-463,465-466,468,470,476-489,491,497-507,515-516,661-673,675,677,679-695,700-707,709,711,714-726,731-736,741,745-774,776,780,783,786-789,793,796-803,805,814-815,833-837,844-850,854-855,857-858,860-871,873,875-879,894-899,901-903,905-918
+internal/controller/poolsync_controller_test.go
+  s_69e818e9f4612d::t_c9bcb92ad25287 3,23,25,31-32,34-39,42,46-50,54-55,57,63,67,74,82,92,94-96,106,110,116,121-140,150,156,160,167,175,197,201,210-221,229,243-244,259,265,272,294,298,304,318,341-378,380-398,400-405,408-410,412-413,415-466,470-477,479-482,484-491,493-496,498-516,526-555,560-562,568-573,576,579-618,623,625,634,636-637,643,647,655-658,660-663,669-718,720,723-729,735-778,785-830,832,835-939,944-982
+internal/controller/prefixlist_backend.go
+  s_69e818e9f4612d::t_51c88535a9cf2c 1-257
+internal/controller/prefixlist_backend_test.go
+  s_69e818e9f4612d::t_5a4815b0845d2b 1-282
+internal/controller/prefixpolicy_test.go
+  s_69e818e9f4612d::t_bdb92584ddcf4d 1-107
+internal/controller/rarejections.go
+  s_69e818e9f4612d::t_e69c61a67747fd 1-92
+internal/controller/rarejections_test.go
+  s_69e818e9f4612d::t_4c0267649dc99b 1-143
+internal/controller/receiver_lifecycle_test.go
+  s_69e818e9f4612d::t_bec7a4b26f4228 1-353
+internal/controller/servicesync_controller.go
+  s_69e818e9f4612d::t_5633556534523a 3,23,25-26,34,43-44,51-66,69-80,92-97,99-131,135-136,139-206,210,235-240,248-254,258-260,265-272,276-281,283,285-291,293-301,304-306,309-328,338,342-349,353-361,364-365,368-759,761-784,787-799,803-845,850-866,876-881,883-904,907,912,916,925,1006-1023,1029-1081,1084,1093-1099,1102-1103,1111-1114,1116,1118,1135-1136,1145,1148,1151,1175-1178,1199-1207,1231-1233,1235,1257-1259,1280-1284,1308-1315,1317,1324-1332,1337,1339-1343,1350,1353-1355,1366-1384,1389-1402,1416-1422,1428-1432,1436-1449,1457-1461,1465,1467,1491-1492,1497-1527
+internal/controller/servicesync_controller_test.go
+  s_69e818e9f4612d::t_0571317fa245e9 3,30,32-34,37,44,47-48,65-66,72,187-204,208,210-213,220-230,233-238,241-243,245,247-248,252,254-257,265-275,278-283,286-288,290,294-295,297-300,303-304,308-318,321-329,331-334,341,356-357,440-441,446,469-472,491,493,497,520-523,531-764,772-801,806-815,823,826-829,832-835,839,843-845,850-855,860-865,873-879,888,890-895,897-902,905-906,910-914,916,918-930,934,936-948,950,955,957-962,968-992,994,997-1003,1007-1011,1017-1018,1022-1024,1028-1031,1034-1041,1043,1046,1050-1059,1063-1065,1070-1077,1079-1089,1092-1205,1209-1272,1279,1281-1289,1292-1294,1296-1298,1300,1304-1305,1307-1315,1326-1327,1329-1330,1333,1337-1340,1343-1349,1356-1452,1454,1461-1463,1470,1472-1487,1489,1494-1495,1497-1578,1583-1606,1608,1611-1620,1632-1689,1691,1694-1697,1703-1728,1732-1734,1736-1737,1742-1748,1750-1762,1768-1777,1779-1781,1784-1790,1794-1843,1845-1850,1853-1856,1859-1862,1865-1871,1874-1881,1884-1890,1896-1938
+internal/controller/status_writers_envtest_test.go
+  s_69e818e9f4612d::t_4611a88d4ceb0e 1-111
+internal/controller/status_writers_test.go
+  s_69e818e9f4612d::t_37a09534412ac5 1-180
+internal/controller/suite_test.go
+  s_69e818e9f4612d::t_a347e0f2baf59e 3,36
+internal/controller/testdata/crds/cilium.io_ciliumbgpadvertisements.yaml
+  s_69e818e9f4612d::t_95353035d2a352 16,21-81
+internal/controller/testdata/crds/cilium.io_ciliumcidrgroups.yaml
+  s_69e818e9f4612d::t_033c62f0b89d04 17,40-62
+internal/controller/testdata/crds/cilium.io_ciliumloadbalancerippools.yaml
+  s_69e818e9f4612d::t_a44dea8beb0fc6 17,52-86
+internal/controller/typeconverters_test.go
+  s_69e818e9f4612d::t_6932f9466d28db 1-44
+internal/integration/fixtures_test.go
+  s_69e818e9f4612d::t_b10d6da77f8c88 1-25
+internal/integration/isp_simulation_test.go
+  s_69e818e9f4612d::t_6052977eb79de3 3,25,152-153,163-165,188-189
+internal/prefix/addressrange.go
+  s_69e818e9f4612d::t_4a0a287a884661 3,158-159,171-178,202-206
+internal/prefix/addressrange_test.go
+  s_69e818e9f4612d::t_c2faec6e276f1d 3,37,40-41,44,49,53,56,61,73,75,77,84,86-87,95,97-99,141,145,175,200-201,205,233-234,280-281,286-287,292-294
+internal/prefix/composite_receiver.go
+  s_69e818e9f4612d::t_f28e3162a968a6 3,65-68,70,77,81-82,85-89,100-105,143-167,183-185,191,193
+internal/prefix/composite_receiver_test.go
+  s_69e818e9f4612d::t_837945ea506ffc 3,66-67,142-178
+internal/prefix/dhcpv6pd_backoff_test.go
+  s_69e818e9f4612d::t_d1918e784c78f2 1-196
+internal/prefix/dhcpv6pd_nobinding_test.go
+  s_69e818e9f4612d::t_9e1131b74fc092 1-159
+internal/prefix/dhcpv6pd_receiver.go
+  s_69e818e9f4612d::t_54bb32b9691a97 3,22-23,25-26,37-57,62-63,74-87,105-110,117,120-123,137-140,143-146,151-164,167-168,197-199,205-291,293-298,300,302,307,309,320-323,325-327,338,340-350,352-355,357-362,375,377,384-390,392,395,397,399-412,414-418,420-424,426-429,444-468,470-477,479-480,482-488,490,492,495-514,523-529,536-537,539,541-542,544-549,559,568,570,574-575,577,580,582,585-590,599,608,610,614-616,618,620,622,625-630,646-652,656-663,675-676,685-689,692,707-725,760,793-794,796-797
+internal/prefix/dhcpv6pd_receiver_test.go
+  s_69e818e9f4612d::t_f4c2435ad28548 3,21-23,25-27,30-130,140,182,189,201,210,218-245
+internal/prefix/dhcpv6pd_receiver_wire_test.go
+  s_69e818e9f4612d::t_56077c418d23df 1-549
+internal/prefix/factory.go
+  s_69e818e9f4612d::t_87102812672647 3,22,24,33-45,47-79,82-132,142,150,153-157,163-183,185-188,198-205,209-212,217,221-229,234,236-240,246-263
+internal/prefix/factory_interface_guard_test.go
+  s_69e818e9f4612d::t_a2a5ec00c838ff 1-132
+internal/prefix/factory_test.go
+  s_69e818e9f4612d::t_948ee29d8a03ce 3,23-25,40,51-52,63,66-67,78,81-82,108,117-122,174,179
+internal/prefix/fixtures_test.go
+  s_69e818e9f4612d::t_24e0d45005f390 1-47
+internal/prefix/health.go
+  s_69e818e9f4612d::t_408af6b913e7e1 1-55
+internal/prefix/mock_receiver.go
+  s_69e818e9f4612d::t_1bde84b5f8d9e6 3,47,50-54,63-68,194
+internal/prefix/mock_receiver_test.go
+  s_69e818e9f4612d::t_2153a3239917e8 3,184
+internal/prefix/policy.go
+  s_69e818e9f4612d::t_d1f3633ba6fc8f 1-143
+internal/prefix/policy_test.go
+  s_69e818e9f4612d::t_2f46e205857aa9 1-248
+internal/prefix/ra_lease_expiry_test.go
+  s_69e818e9f4612d::t_72744e4e7691d3 1-88
+internal/prefix/ra_receiver.go
+  s_69e818e9f4612d::t_6bc866bea677ed 3,22,27,30,32,36-59,64-98,101-103,105-123,125-132,146,153,160-164,166,171-194,198-202,205-210,249-285,291-310,312,314,319-320,322-323,329,332-338,342,344-349,359-364,377-391,396-543,556,579-589,600-611,622-626,630-641,670-675,677-678,680,683,688,694-770,772-773,781-811
+internal/prefix/ra_receiver_restart_test.go
+  s_69e818e9f4612d::t_6a7801cc8d110f 1-119
+internal/prefix/ra_receiver_test.go
+  s_69e818e9f4612d::t_88f580b4c550f0 3,21-25,27-28,30-36,46-47,66-67,76-77,82,115-116,130-131,135-136,169-170,179-180,184-185,206-358,360,367,380,388-684
+internal/prefix/rejection_counter_test.go
+  s_69e818e9f4612d::t_3e01f93b6b2f51 1-78
+internal/prefix/shared_ra_receiver.go
+  s_69e818e9f4612d::t_ba485438661676 1-276
+internal/prefix/shared_ra_receiver_test.go
+  s_69e818e9f4612d::t_f47ad5f07455d0 1-201
+internal/prefix/subnet.go
+  s_69e818e9f4612d::t_937e269e37140d 3,81-101
+internal/prefix/subnet_test.go
+  s_69e818e9f4612d::t_4086457d8fb1c3 3,35,41,46,52,57,59,70,81,92,101,103,111,113,151,155,165,181-182,184-185,192-193,197-198,210,231,233,241,243,251,253,263,295-296,308,345-422
+internal/prefix/types.go
+  s_69e818e9f4612d::t_ce821bd1fd3e4f 3,18-19,31,72,81-103
+internal/prefix/validate.go
+  s_69e818e9f4612d::t_a0c6910377cae4 1-85
+internal/prefix/validate_test.go
+  s_69e818e9f4612d::t_fc6addccca62ab 1-181
+test/e2e/e2e_suite_test.go
+  s_69e818e9f4612d::t_3f4fb7cfbe88d1 6,32,45-48,61,68
+test/e2e/e2e_test.go
+  s_69e818e9f4612d::t_91500fead55751 6,26,32,47-86,88,113,144,171,189-190,196-200,209,221-224,233,247
+test/utils/utils.go
+  s_69e818e9f4612d::t_2f7026a020a4f8 3,18-19,28,32-34,38,47,52,63,69-73,79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4c7a15973a372354dd4dff1271747db478cb62cb",
+  "prompts": {},
+  "sessions": {
+    "s_69e818e9f4612d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "791b9a35-9622-4e44-8141-b78007122d42",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Jeremias Reith <jeremias.reith@telekom.de>"
+    }
+  }
+}
