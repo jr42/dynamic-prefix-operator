@@ -21,6 +21,7 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -34,6 +35,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	acmetav1 "k8s.io/client-go/applyconfigurations/meta/v1"
 	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -266,7 +268,9 @@ func (r *DynamicPrefixReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 
 	// Calculate lease expiration
 	if currentPrefix.ValidLifetime > 0 {
-		expiresAt := metav1.NewTime(currentPrefix.ReceivedAt.Add(currentPrefix.ValidLifetime))
+		// Whole seconds, as the API stores it: a finer value never compares equal
+		// to what was read back and causes a write on every reconcile.
+		expiresAt := metav1.NewTime(currentPrefix.ReceivedAt.Add(currentPrefix.ValidLifetime)).Rfc3339Copy()
 		dp.Status.LeaseExpiresAt = &expiresAt
 		recordPrefixLeaseExpiryMetric(dp.Name, &expiresAt.Time)
 	} else {
@@ -378,8 +382,49 @@ func (r *DynamicPrefixReconciler) updateStatusIfChanged(
 	if equality.Semantic.DeepEqual(ownedDynamicPrefixStatus(originalStatus), desired) {
 		return nil
 	}
+	if err := r.clearDroppedStatusFields(ctx, dp, originalStatus); err != nil {
+		return err
+	}
 	ac := acdynamicprefixv1alpha1.DynamicPrefix(dp.Name).WithStatus(desired)
 	return r.Status().Apply(ctx, ac, client.FieldOwner(fieldOwnerDynamicPrefix), client.ForceOwnership)
+}
+
+// clearDroppedStatusFields removes the status fields that had a value and no
+// longer do. Leaving a field out of an apply only removes it when no other
+// field manager owns it, and v0.0.2 wrote all of status under another one, so
+// its values would survive an upgrade for good -- a subnet computed there would
+// keep feeding the pools. A merge patch removes a field whoever owns it.
+func (r *DynamicPrefixReconciler) clearDroppedStatusFields(
+	ctx context.Context,
+	dp *dynamicprefixiov1alpha1.DynamicPrefix,
+	original *dynamicprefixiov1alpha1.DynamicPrefixStatus,
+) error {
+	dropped := map[string]any{}
+	if len(original.Subnets) > 0 && len(dp.Status.Subnets) == 0 {
+		dropped["subnets"] = nil
+	}
+	if len(original.AddressRanges) > 0 && len(dp.Status.AddressRanges) == 0 {
+		dropped["addressRanges"] = nil
+	}
+	if len(original.History) > 0 && len(dp.Status.History) == 0 {
+		dropped["history"] = nil
+	}
+	if original.LeaseExpiresAt != nil && dp.Status.LeaseExpiresAt == nil {
+		dropped["leaseExpiresAt"] = nil
+	}
+	if len(dropped) == 0 {
+		return nil
+	}
+
+	patch, err := json.Marshal(map[string]any{"status": dropped})
+	if err != nil {
+		return err
+	}
+	// Patched through a stand-in, because the response overwrites the object it
+	// is given and dp still carries the status about to be applied.
+	target := &dynamicprefixiov1alpha1.DynamicPrefix{ObjectMeta: metav1.ObjectMeta{Name: dp.Name}}
+	return r.Status().Patch(ctx, target, client.RawPatch(types.MergePatchType, patch),
+		client.FieldOwner(fieldOwnerDynamicPrefix))
 }
 
 // ownedDynamicPrefixStatus projects a status onto the fields this reconciler

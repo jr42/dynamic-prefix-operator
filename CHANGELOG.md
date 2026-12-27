@@ -52,6 +52,9 @@ authorship, and the entries below describe each step in detail.
   that were no longer delegated, and one entry that did not fit held back all the
   others. Now the entries that fit are updated, and the one that does not is
   reported in the `Degraded` and `PoolsSynced` conditions.
+- Status values written by v0.0.2 are cleared after an upgrade once they no longer
+  apply. They stayed forever because that version owns them as another field
+  manager.
 - Releasing a Service (removing its `dynamic-prefix.io/name` annotation, deleting
   the DynamicPrefix or leaving HA mode) also cleans up the
   `external-dns.kubernetes.io/target` annotation. The old address stayed there
