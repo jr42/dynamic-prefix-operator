@@ -1,0 +1,25 @@
+internal/controller/dynamicprefix_controller.go
+  s_69e818e9f4612d::t_d6616baf1e1ab9 24,277-284,286-293,295-301,630-633,637-640,642,665,677-680,684-687,689,704
+internal/controller/servicesync_controller.go
+  s_69e818e9f4612d::t_d6616baf1e1ab9 777-782
+internal/controller/ownership_gaps_test.go
+  s_69e818e9f4612d::t_d6616baf1e1ab9 407-413,437-438
+internal/controller/stale_derived_status_test.go
+  s_69e818e9f4612d::t_67e2eea9a5f159 1-92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b744a23bea5d4fa261d2b679610c0ecb127d0f86",
+  "prompts": {},
+  "sessions": {
+    "s_69e818e9f4612d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "791b9a35-9622-4e44-8141-b78007122d42",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Jeremias Reith <jeremias.reith@telekom.de>"
+    }
+  }
+}
