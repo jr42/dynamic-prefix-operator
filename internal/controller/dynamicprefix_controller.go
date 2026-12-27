@@ -21,6 +21,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/netip"
@@ -273,29 +274,31 @@ func (r *DynamicPrefixReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 		recordPrefixLeaseExpiryMetric(dp.Name, nil)
 	}
 
-	// Calculate subnets (Mode 2)
-	subnets, err := r.calculateSubnets(dp.Name, currentPrefix.Network, dp.Spec.Subnets)
-	if err != nil {
-		log.Error(err, "Failed to calculate subnets")
-		r.setCondition(&dp, dynamicprefixiov1alpha1.ConditionTypeDegraded, metav1.ConditionTrue,
-			"SubnetCalculationFailed", err.Error())
-	} else {
-		dp.Status.Subnets = subnets
-	}
+	// Calculate subnets (Mode 2) and address ranges (Mode 1). Whatever could be
+	// calculated is stored even when an entry failed: pools are filled from
+	// status, so an entry left over from the previous prefix would keep them
+	// handing out addresses that are no longer delegated.
+	subnets, subnetErr := r.calculateSubnets(dp.Name, currentPrefix.Network, dp.Spec.Subnets)
+	dp.Status.Subnets = subnets
+	addressRanges, rangeErr := r.calculateAddressRanges(currentPrefix.Network, dp.Spec.AddressRanges)
+	dp.Status.AddressRanges = addressRanges
 
-	// Calculate address ranges (Mode 1)
-	addressRanges, err := r.calculateAddressRanges(currentPrefix.Network, dp.Spec.AddressRanges)
-	if err != nil {
-		log.Error(err, "Failed to calculate address ranges")
+	if subnetErr != nil {
+		log.Error(subnetErr, "Failed to calculate subnets")
+	}
+	if rangeErr != nil {
+		log.Error(rangeErr, "Failed to calculate address ranges")
+	}
+	switch {
+	case rangeErr != nil:
 		r.setCondition(&dp, dynamicprefixiov1alpha1.ConditionTypeDegraded, metav1.ConditionTrue,
-			"AddressRangeCalculationFailed", err.Error())
-	} else {
-		dp.Status.AddressRanges = addressRanges
-		// Only set healthy if subnets also succeeded
-		if subnets != nil || len(dp.Spec.Subnets) == 0 {
-			r.setCondition(&dp, dynamicprefixiov1alpha1.ConditionTypeDegraded, metav1.ConditionFalse,
-				"Healthy", "DynamicPrefix is operating normally")
-		}
+			"AddressRangeCalculationFailed", errors.Join(rangeErr, subnetErr).Error())
+	case subnetErr != nil:
+		r.setCondition(&dp, dynamicprefixiov1alpha1.ConditionTypeDegraded, metav1.ConditionTrue,
+			"SubnetCalculationFailed", subnetErr.Error())
+	default:
+		r.setCondition(&dp, dynamicprefixiov1alpha1.ConditionTypeDegraded, metav1.ConditionFalse,
+			"Healthy", "DynamicPrefix is operating normally")
 	}
 
 	// Holding a prefix is not the same as being healthy: this is the resource
@@ -624,18 +627,19 @@ func (r *DynamicPrefixReconciler) calculateSubnets(
 		return nil, nil
 	}
 
-	configs := make([]prefix.SubnetConfig, len(specs))
-	for i, spec := range specs {
-		configs[i] = prefix.SubnetConfig{
+	var errs []error
+	subnets := make([]prefix.Subnet, 0, len(specs))
+	for _, spec := range specs {
+		subnet, err := prefix.CalculateSubnet(basePrefix, prefix.SubnetConfig{
 			Name:         spec.Name,
 			Offset:       spec.Offset,
 			PrefixLength: spec.PrefixLength,
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("failed to calculate subnet %q: %w", spec.Name, err))
+			continue
 		}
-	}
-
-	subnets, err := prefix.CalculateSubnets(basePrefix, configs)
-	if err != nil {
-		return nil, err
+		subnets = append(subnets, subnet)
 	}
 
 	// BGPAdvertisement is derived here, not copied from BGPSync's writes:
@@ -658,7 +662,7 @@ func (r *DynamicPrefixReconciler) calculateSubnets(
 		}
 	}
 
-	return result, nil
+	return result, errors.Join(errs...)
 }
 
 // calculateAddressRanges calculates address ranges from the base prefix (Mode 1)
@@ -670,18 +674,19 @@ func (r *DynamicPrefixReconciler) calculateAddressRanges(
 		return nil, nil
 	}
 
-	configs := make([]prefix.AddressRangeConfig, len(specs))
-	for i, spec := range specs {
-		configs[i] = prefix.AddressRangeConfig{
+	var errs []error
+	ranges := make([]prefix.AddressRange, 0, len(specs))
+	for _, spec := range specs {
+		addressRange, err := prefix.CalculateAddressRange(basePrefix, prefix.AddressRangeConfig{
 			Name:  spec.Name,
 			Start: spec.Start,
 			End:   spec.End,
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("failed to calculate address range %q: %w", spec.Name, err))
+			continue
 		}
-	}
-
-	ranges, err := prefix.CalculateAddressRanges(basePrefix, configs)
-	if err != nil {
-		return nil, err
+		ranges = append(ranges, addressRange)
 	}
 
 	result := make([]dynamicprefixiov1alpha1.AddressRangeStatus, len(ranges))
@@ -696,7 +701,7 @@ func (r *DynamicPrefixReconciler) calculateAddressRanges(
 		}
 	}
 
-	return result, nil
+	return result, errors.Join(errs...)
 }
 
 // handlePrefixChange handles graceful prefix transitions

@@ -404,11 +404,13 @@ func TestServiceReleasedOnDeannotation(t *testing.T) {
 // records, as it would look after a normal HA-mode sync.
 func newManagedService(dpName, operatorAddr, userIPv4 string) *corev1.Service {
 	annotations := map[string]string{
-		AnnotationCiliumIPs:         strings.Join([]string{userIPv4, operatorAddr}, ","),
-		AnnotationManagedIPs:        operatorAddr,
-		AnnotationExternalDNSTarget: operatorAddr,
-		AnnotationManagedTargets:    operatorAddr,
-		AnnotationL2Nudge:           "deadbeef",
+		AnnotationCiliumIPs:  strings.Join([]string{userIPv4, operatorAddr}, ","),
+		AnnotationManagedIPs: operatorAddr,
+		// The default configuration writes the target under both spellings.
+		AnnotationExternalDNSTarget:    operatorAddr,
+		AnnotationExternalDNSTargetNew: operatorAddr,
+		AnnotationManagedTargets:       operatorAddr,
+		AnnotationL2Nudge:              "deadbeef",
 	}
 	if dpName != "" {
 		annotations[AnnotationName] = dpName
@@ -432,7 +434,8 @@ func assertServiceReleased(t *testing.T, annotations map[string]string, operator
 		t.Errorf("user entry %q was removed; only recorded entries may be released: %v", userIPv4, ips)
 	}
 	for _, key := range []string{
-		AnnotationManagedIPs, AnnotationManagedTargets, AnnotationExternalDNSTarget, AnnotationL2Nudge,
+		AnnotationManagedIPs, AnnotationManagedTargets, AnnotationExternalDNSTarget,
+		AnnotationExternalDNSTargetNew, AnnotationL2Nudge,
 	} {
 		if v, ok := annotations[key]; ok {
 			t.Errorf("%s should be gone after release, got %q", key, v)

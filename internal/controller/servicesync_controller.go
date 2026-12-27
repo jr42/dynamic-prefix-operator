@@ -774,7 +774,12 @@ func (r *ServiceSyncReconciler) releaseService(
 	// field they went into, and the Service may have been flipped between them.
 	release(AnnotationCiliumIPs, AnnotationManagedIPs)
 	release(AnnotationKubevipLBIPs, AnnotationManagedIPs)
-	release(AnnotationExternalDNSTarget, AnnotationManagedTargets)
+	// Every spelling of the target, for the same reason: one record covers them
+	// all, and once it is gone nothing can clean up a key that was missed.
+	targetKeys := slices.Concat(knownExternalDNSTargetAnnotationKeys, r.targetAnnotationKeys())
+	for _, key := range dedupePreservingOrder(targetKeys) {
+		release(key, AnnotationManagedTargets)
+	}
 	if changed {
 		delete(newAnnotations, AnnotationLastSync)
 		// The nudge fingerprint describes addresses the operator no longer
