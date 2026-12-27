@@ -1,0 +1,19 @@
+CHANGELOG.md
+  s_69e818e9f4612d::t_fe1a0fbf8d7fa8 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fbaeebaa3cd165106074c5d40f11deae8e55fd32",
+  "prompts": {},
+  "sessions": {
+    "s_69e818e9f4612d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "791b9a35-9622-4e44-8141-b78007122d42",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Jeremias Reith <jeremias.reith@telekom.de>"
+    }
+  }
+}
