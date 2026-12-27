@@ -1,0 +1,137 @@
+internal/controller/acquisitionhealth_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 37-38
+charts/dynamic-prefix-operator/Chart.template.yaml
+  s_69e818e9f4612d::t_e254b23ab1638b 20,22,25-26,40
+artifacthub-repo.yml
+  s_69e818e9f4612d::t_e254b23ab1638b 2-5
+PROJECT
+  s_69e818e9f4612d::t_e254b23ab1638b 10,18
+internal/controller/crowdsec_controller.go
+  s_69e818e9f4612d::t_e254b23ab1638b 39-40
+internal/controller/prefixpolicy_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 30-31
+internal/controller/ownership_gaps_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 37
+api/v1alpha1/applyconfiguration/api/v1alpha1/dynamicprefixstatus.go
+  s_69e818e9f4612d::t_e254b23ab1638b 6
+internal/prefix/shared_ra_receiver_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 27
+internal/controller/rarejections_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 26
+internal/controller/rarejections.go
+  s_69e818e9f4612d::t_e254b23ab1638b 24-25
+docs/IMPLEMENTATION_PLAN.md
+  s_69e818e9f4612d::t_e254b23ab1638b 137
+internal/controller/conditions_apply.go
+  s_69e818e9f4612d::t_e254b23ab1638b 25
+internal/prefix/factory_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 25
+internal/controller/suite_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 36
+test/e2e/e2e_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 32
+internal/controller/poolsync_condition_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 33
+charts/dynamic-prefix-operator/Chart.yaml
+  s_69e818e9f4612d::t_e254b23ab1638b 20,22,25-26
+charts/dynamic-prefix-operator/README.md
+  s_69e818e9f4612d::t_e254b23ab1638b 15,22,85
+internal/controller/bgpsync_controller_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 36
+CONTRIBUTING.md
+  s_69e818e9f4612d::t_e254b23ab1638b 105,143
+.github/workflows/backfill-release.yaml
+  s_69e818e9f4612d::t_e254b23ab1638b 27
+charts/dynamic-prefix-operator/values.yaml
+  s_69e818e9f4612d::t_e254b23ab1638b 8
+api/v1alpha1/applyconfiguration/api/v1alpha1/transitionspec.go
+  s_69e818e9f4612d::t_e254b23ab1638b 6
+internal/controller/poolsync_controller_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 42
+internal/controller/poolsync_backends.go
+  s_69e818e9f4612d::t_e254b23ab1638b 37
+internal/controller/servicesync_controller.go
+  s_69e818e9f4612d::t_e254b23ab1638b 43-44
+.github/workflows/release.yaml
+  s_69e818e9f4612d::t_e254b23ab1638b 16
+internal/controller/dynamicprefix_predicates.go
+  s_69e818e9f4612d::t_e254b23ab1638b 25
+api/v1alpha1/applyconfiguration/utils.go
+  s_69e818e9f4612d::t_e254b23ab1638b 6-8
+internal/controller/bgpsync_controller.go
+  s_69e818e9f4612d::t_e254b23ab1638b 39-40
+internal/controller/kubevip_backend_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 37
+internal/controller/prefixlist_backend_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 28
+internal/controller/typeconverters_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 25
+internal/controller/dynamicprefix_controller_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 33-34
+test/e2e/e2e_suite_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 32
+internal/controller/servicesync_controller_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 37
+api/v1alpha1/applyconfiguration/internal/internal.go
+  s_69e818e9f4612d::t_e254b23ab1638b 26,31,34,37-38,50,65,74,88,91-92,97,102,110,116-117,124,141,148,153,155,168,185-186,188,190,206,215,220,231,243,245,254
+internal/controller/poolsync_condition.go
+  s_69e818e9f4612d::t_e254b23ab1638b 33-34
+internal/controller/status_writers_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 31
+internal/prefix/factory_interface_guard_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 27
+internal/controller/dynamicprefix_controller.go
+  s_69e818e9f4612d::t_e254b23ab1638b 49-51
+internal/controller/status_writers_envtest_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 30
+internal/integration/isp_simulation_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 25
+api/v1alpha1/applyconfiguration/api/v1alpha1/prefixhistoryentry.go
+  s_69e818e9f4612d::t_e254b23ab1638b 6
+go.mod
+  s_69e818e9f4612d::t_e254b23ab1638b 1
+cmd/main.go
+  s_69e818e9f4612d::t_e254b23ab1638b 59-61
+internal/controller/notacquired_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 33
+README.md
+  s_69e818e9f4612d::t_e254b23ab1638b 3-5,59,65,68
+charts/dynamic-prefix-operator/templates/NOTES.txt
+  s_69e818e9f4612d::t_e254b23ab1638b 90
+internal/prefix/policy_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 27
+internal/controller/poolsync_controller.go
+  s_69e818e9f4612d::t_e254b23ab1638b 41-42
+internal/prefix/factory.go
+  s_69e818e9f4612d::t_e254b23ab1638b 24
+internal/controller/ownership_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 36
+internal/controller/receiver_lifecycle_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 33-34
+internal/controller/dynamicprefix_predicates_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 27
+internal/controller/crowdsec_controller_test.go
+  s_69e818e9f4612d::t_e254b23ab1638b 54
+api/v1alpha1/applyconfiguration/api/v1alpha1/dynamicprefix.go
+  s_69e818e9f4612d::t_e254b23ab1638b 6-7,48
+SECURITY.md
+  s_69e818e9f4612d::t_e254b23ab1638b 6
+CHANGELOG.md
+  s_69e818e9f4612d::t_228d1b82bd99b6 3,5-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a124432d91cdd46e19bcef40817d5ba477a4b8f5",
+  "prompts": {},
+  "sessions": {
+    "s_69e818e9f4612d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "791b9a35-9622-4e44-8141-b78007122d42",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Jeremias Reith <jeremias.reith@telekom.de>"
+    }
+  }
+}
