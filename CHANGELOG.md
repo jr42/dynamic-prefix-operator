@@ -11,7 +11,7 @@ below are kept as written, so "upstream" and links in them mean the fork's view.
 
 This release brings the development of
 [PKizzle's fork](https://github.com/PKizzle/dynamic-prefix-operator) back into
-this repository and fixes two more bugs on top of it.
+this repository and fixes several more bugs on top of it.
 
 **Credits:** almost everything new since v0.0.2 was designed, written and
 released by Philipp Kolberg ([@PKizzle](https://github.com/PKizzle)) as
