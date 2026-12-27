@@ -1,5 +1,6 @@
 /*
 Copyright 2026 jr42.
+Copyright 2026 PKizzle.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -18,6 +19,7 @@ package v1alpha1
 
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 )
 
 // DynamicPrefixSpec defines the desired state of DynamicPrefix
@@ -29,12 +31,16 @@ type DynamicPrefixSpec struct {
 	// AddressRanges defines address ranges within the received prefix.
 	// Use this for Mode 1 (recommended): reserve a range within your /64 that
 	// your router's DHCPv6/SLAAC won't hand out. No BGP required.
+	// +listType=map
+	// +listMapKey=name
 	// +optional
 	AddressRanges []AddressRangeSpec `json:"addressRanges,omitempty"`
 
 	// Subnets defines how to subdivide the received prefix into smaller subnets.
 	// Use this for Mode 2 (advanced): carve out dedicated /64s from a larger
 	// prefix. Requires BGP to announce the subnets to your router.
+	// +listType=map
+	// +listMapKey=name
 	// +optional
 	Subnets []SubnetSpec `json:"subnets,omitempty"`
 
@@ -44,6 +50,7 @@ type DynamicPrefixSpec struct {
 }
 
 // AcquisitionSpec defines how to acquire/receive the IPv6 prefix
+// +kubebuilder:validation:XValidation:rule="has(self.dhcpv6pd) || has(self.routerAdvertisement)",message="at least one acquisition method must be configured"
 type AcquisitionSpec struct {
 	// DHCPv6PD configures DHCPv6 Prefix Delegation to receive prefix from upstream router
 	// +optional
@@ -52,6 +59,69 @@ type AcquisitionSpec struct {
 	// RouterAdvertisement configures Router Advertisement monitoring as fallback
 	// +optional
 	RouterAdvertisement *RouterAdvertisementSpec `json:"routerAdvertisement,omitempty"`
+
+	// PrefixFilter constrains which acquired prefixes are accepted, independent of
+	// the acquisition source.
+	// +optional
+	PrefixFilter *PrefixFilterSpec `json:"prefixFilter,omitempty"`
+}
+
+// PrefixFilterSpec constrains which acquired prefixes the operator will accept.
+// +kubebuilder:validation:XValidation:rule="!has(self.minPrefixLength) || !has(self.maxPrefixLength) || self.minPrefixLength <= self.maxPrefixLength",message="minPrefixLength must not be greater than maxPrefixLength"
+type PrefixFilterSpec struct {
+	// RequireGlobalUnicast rejects any acquired prefix outside 2000::/3, notably
+	// unique-local (fc00::/7) and link-local (fe80::/10).
+	//
+	// A delegated prefix is global unicast by definition, so this defaults to true.
+	// It matters because a link can advertise several prefixes: if a Router
+	// Advertisement carries no global prefix -- during upstream renegotiation, or on
+	// a link where a unique-local prefix is advertised alongside -- a receiver that
+	// merely prefers global unicast will accept the unique-local one and rotate it
+	// in as though the delegation had changed. Every address the operator derives
+	// then moves into a range that is not routable off-link, and the displaced
+	// prefix ages out of history as if it were genuinely retired.
+	//
+	// Set to false only when the prefix being tracked is deliberately not global
+	// unicast, which is unusual outside test environments.
+	// +optional
+	// +kubebuilder:default=true
+	RequireGlobalUnicast *bool `json:"requireGlobalUnicast,omitempty"`
+
+	// MinPrefixLength rejects any acquired prefix shorter than this, counted in
+	// bits, so a larger number is a smaller prefix.
+	//
+	// An upstream that hands back something far larger than expected -- or an
+	// advertisement from a router that should not be delegating at all -- is
+	// otherwise taken at face value, and every derived range moves with it.
+	// Bounding the length is the cheapest way to say what a plausible
+	// delegation looks like on this link. Applies to every acquisition source.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=128
+	MinPrefixLength *int `json:"minPrefixLength,omitempty"`
+
+	// MaxPrefixLength rejects any acquired prefix longer than this, counted in
+	// bits. Applies to every acquisition source.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=128
+	MaxPrefixLength *int `json:"maxPrefixLength,omitempty"`
+}
+
+// PrefixLengthBounds reports the accepted prefix-length range, with zero
+// meaning unbounded at that end.
+func (dp *DynamicPrefix) PrefixLengthBounds() (minBits, maxBits int) {
+	filter := dp.Spec.Acquisition.PrefixFilter
+	if filter == nil {
+		return 0, 0
+	}
+	if filter.MinPrefixLength != nil {
+		minBits = *filter.MinPrefixLength
+	}
+	if filter.MaxPrefixLength != nil {
+		maxBits = *filter.MaxPrefixLength
+	}
+	return minBits, maxBits
 }
 
 // DHCPv6PDSpec configures the DHCPv6 Prefix Delegation client
@@ -72,12 +142,50 @@ type DHCPv6PDSpec struct {
 type RouterAdvertisementSpec struct {
 	// Interface is the network interface to monitor for Router Advertisements
 	// +optional
+	// +kubebuilder:validation:MinLength=1
 	Interface string `json:"interface,omitempty"`
 
-	// Enabled controls whether RA monitoring is active
+	// Enabled controls whether RA monitoring is active. Defaults to true.
+	//
+	// A pointer, because the pair "omitempty" and "default=true" cannot express
+	// false on a plain bool: the zero value is indistinguishable from unset, so a
+	// Go client round-tripping this object drops `enabled: false` from the JSON
+	// and the API server defaults it straight back to true. PrefixFilterSpec
+	// already models an opt-out this way.
 	// +optional
 	// +kubebuilder:default=true
-	Enabled bool `json:"enabled,omitempty"`
+	Enabled *bool `json:"enabled,omitempty"`
+
+	// TrustedRouters restricts accepted Router Advertisements to those sent
+	// from these link-local addresses -- the fe80:: address the router uses on
+	// this link, which is what an advertisement's source address carries.
+	//
+	// Anything on the link can send a Router Advertisement, and the RFC 4861
+	// checks the receiver already applies say only that the sender is on-link
+	// and one hop away, which is true of every host on the segment. Naming the
+	// routers that may be believed is what turns that into a trust decision.
+	// Advertisements from anywhere else are dropped, counted and reported.
+	//
+	// Leave empty on a link you control, where switch-side RA Guard does this
+	// job, or where DHCPv6-PD is used instead.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=8
+	// +kubebuilder:validation:items:MaxLength=45
+	// +kubebuilder:validation:items:Pattern=`^[fF][eE][89abAB][0-9a-fA-F]:[0-9a-fA-F:]*$`
+	TrustedRouters []string `json:"trustedRouters,omitempty"`
+}
+
+// RAEnabled reports whether Router Advertisement monitoring is active, applying
+// the documented default for a spec that does not say.
+func (s *RouterAdvertisementSpec) RAEnabled() bool {
+	if s == nil {
+		return false
+	}
+	if s.Enabled == nil {
+		return true
+	}
+	return *s.Enabled
 }
 
 // AddressRangeSpec defines an address range within the received prefix.
@@ -94,11 +202,15 @@ type AddressRangeSpec struct {
 	// Start is the start of the range, specified as a suffix to the prefix.
 	// For example, "::f000:0:0:0" means start at prefix + 0xf000:0:0:0.
 	// +required
+	// +kubebuilder:validation:MinLength=2
+	// +kubebuilder:validation:Pattern=`^[0-9a-fA-F:]+$`
 	Start string `json:"start"`
 
 	// End is the end of the range (inclusive), specified as a suffix.
 	// For example, "::ffff:ffff:ffff:ffff" means end at prefix + 0xffff:ffff:ffff:ffff.
 	// +required
+	// +kubebuilder:validation:MinLength=2
+	// +kubebuilder:validation:Pattern=`^[0-9a-fA-F:]+$`
 	End string `json:"end"`
 }
 
@@ -113,9 +225,12 @@ type SubnetSpec struct {
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
 	Name string `json:"name"`
 
-	// Offset is the address offset within the received prefix (in host units)
+	// Offset selects the Nth subnet of PrefixLength within the received prefix.
+	// For example, with a /56 base prefix and PrefixLength 64, offset 255 selects
+	// the last /64 in the /56.
 	// +optional
 	// +kubebuilder:default=0
+	// +kubebuilder:validation:Minimum=0
 	Offset int64 `json:"offset,omitempty"`
 
 	// PrefixLength is the prefix length of the subnet (e.g., 120 for a /120)
@@ -170,6 +285,8 @@ type TransitionSpec struct {
 
 	// MaxPrefixHistory is the maximum number of previous prefixes to retain in pool blocks.
 	// When a new prefix is received, historical prefixes beyond this limit are dropped.
+	// A historical prefix is also dropped once its valid lifetime ends (see
+	// PrefixHistoryEntry.ExpiresAt), whichever comes first.
 	// +optional
 	// +kubebuilder:default=2
 	// +kubebuilder:validation:Minimum=1
@@ -187,7 +304,8 @@ type DynamicPrefixStatus struct {
 	// +optional
 	PrefixSource PrefixSource `json:"prefixSource,omitempty"`
 
-	// LeaseExpiresAt indicates when the DHCPv6 lease expires
+	// LeaseExpiresAt is when the current prefix's valid lifetime ends, from the
+	// DHCPv6 lease or the last Router Advertisement
 	// +optional
 	LeaseExpiresAt *metav1.Time `json:"leaseExpiresAt,omitempty"`
 
@@ -214,6 +332,7 @@ type DynamicPrefixStatus struct {
 // +kubebuilder:validation:Enum=dhcpv6-pd;router-advertisement;static;unknown
 type PrefixSource string
 
+// PrefixSource values.
 const (
 	PrefixSourceDHCPv6PD            PrefixSource = "dhcpv6-pd"
 	PrefixSourceRouterAdvertisement PrefixSource = "router-advertisement"
@@ -264,6 +383,13 @@ type PrefixHistoryEntry struct {
 	// +optional
 	DeprecatedAt *metav1.Time `json:"deprecatedAt,omitempty"`
 
+	// ExpiresAt is when the prefix's last advertised valid lifetime ends. No
+	// host can still hold an address in the prefix after it, so the entry is
+	// dropped then, ahead of MaxPrefixHistory. Unset when the source gave no
+	// lifetime; such an entry leaves only through MaxPrefixHistory.
+	// +optional
+	ExpiresAt *metav1.Time `json:"expiresAt,omitempty"`
+
 	// State indicates the current state of this historical prefix
 	// +optional
 	State PrefixState `json:"state,omitempty"`
@@ -273,6 +399,7 @@ type PrefixHistoryEntry struct {
 // +kubebuilder:validation:Enum=active;draining;expired
 type PrefixState string
 
+// PrefixState values.
 const (
 	PrefixStateActive   PrefixState = "active"
 	PrefixStateDraining PrefixState = "draining"
@@ -292,6 +419,11 @@ const (
 
 	// ConditionTypeBGPAdvertisementReady indicates whether BGP advertisements are configured
 	ConditionTypeBGPAdvertisementReady = "BGPAdvertisementReady"
+
+	// ConditionTypeCrowdSecMarkersSynced indicates whether the CrowdSec LAPI
+	// allow markers match the trusted prefixes. Set only for the
+	// DynamicPrefixes the CrowdSec integration is configured for.
+	ConditionTypeCrowdSecMarkersSynced = "CrowdSecMarkersSynced"
 )
 
 // +kubebuilder:object:root=true
@@ -303,7 +435,7 @@ const (
 
 // DynamicPrefix is the Schema for the dynamicprefixes API.
 // It represents a dynamically acquired IPv6 prefix that can be subdivided
-// into subnets and used to populate Cilium IP pools and other resources.
+// into subnets and used to populate supported pool backends and other resources.
 type DynamicPrefix struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
@@ -317,6 +449,17 @@ type DynamicPrefix struct {
 	Status DynamicPrefixStatus `json:"status,omitempty"`
 }
 
+// RequireGlobalUnicast reports whether acquired prefixes must be global unicast.
+// An absent filter, or an absent field within it, means true: resources created
+// before the field existed get the safe behaviour without needing to be edited.
+func (dp *DynamicPrefix) RequireGlobalUnicast() bool {
+	filter := dp.Spec.Acquisition.PrefixFilter
+	if filter == nil || filter.RequireGlobalUnicast == nil {
+		return true
+	}
+	return *filter.RequireGlobalUnicast
+}
+
 // +kubebuilder:object:root=true
 
 // DynamicPrefixList contains a list of DynamicPrefix
@@ -326,6 +469,10 @@ type DynamicPrefixList struct {
 	Items           []DynamicPrefix `json:"items"`
 }
 
-func init() {
-	SchemeBuilder.Register(&DynamicPrefix{}, &DynamicPrefixList{})
+// addKnownTypes registers this group-version's types and the shared meta types
+// (ListOptions, DeleteOptions, ...) every group carries.
+func addKnownTypes(scheme *runtime.Scheme) error {
+	scheme.AddKnownTypes(GroupVersion, &DynamicPrefix{}, &DynamicPrefixList{})
+	metav1.AddToGroupVersion(scheme, GroupVersion)
+	return nil
 }

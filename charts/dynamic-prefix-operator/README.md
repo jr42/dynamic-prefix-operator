@@ -6,17 +6,20 @@ A Helm chart for deploying the Dynamic Prefix Operator - a Kubernetes operator t
 
 - Kubernetes 1.26+
 - Helm 3.0+
-- (Optional) Cilium for CiliumLoadBalancerIPPool and CiliumCIDRGroup support
+- At least one supported pool backend CRD: Cilium, MetalLB, or Calico
 
 ## Installation
 
 ```bash
-# Add the repository (if published)
+# Add the repository
 helm repo add dynamic-prefix-operator https://jr42.github.io/dynamic-prefix-operator
 helm repo update
 
 # Install the chart
 helm install dynamic-prefix-operator dynamic-prefix-operator/dynamic-prefix-operator
+
+# Or install from OCI
+helm install dynamic-prefix-operator oci://ghcr.io/jr42/dynamic-prefix-operator/helm/dynamic-prefix-operator
 
 # Or install from local directory
 helm install dynamic-prefix-operator ./charts/dynamic-prefix-operator
@@ -24,58 +27,17 @@ helm install dynamic-prefix-operator ./charts/dynamic-prefix-operator
 
 ## Configuration
 
-### Watch Configuration
+### Pool Backend Discovery
 
-Control which resources the operator watches and manages:
+The operator discovers supported pool backend CRDs at startup and registers PoolSync for the APIs present in the cluster. Supported pool backends are:
 
-```yaml
-watch:
-  # Namespaces to watch (empty = all namespaces)
-  namespaces: []
+- Cilium `CiliumLoadBalancerIPPool` and `CiliumCIDRGroup`
+- MetalLB `IPAddressPool`
+- Calico `IPPool`
 
-  # CiliumLoadBalancerIPPool settings
-  ciliumLoadBalancerIPPool:
-    enabled: true
-    labelSelector:
-      app.kubernetes.io/managed-by: dynamic-prefix-operator
-    annotationSelector: {}
-
-  # CiliumCIDRGroup settings
-  ciliumCIDRGroup:
-    enabled: true
-    labelSelector: {}
-    annotationSelector: {}
-
-  # Ingress settings (for future use)
-  ingress:
-    enabled: false
-    ingressClassName: nginx
-    labelSelector:
-      dynamic-prefix.io/enabled: "true"
-
-  # Service settings (for future use)
-  service:
-    enabled: false
-    types:
-      - LoadBalancer
-    labelSelector: {}
-```
+Annotate pools with `dynamic-prefix.io/name` plus either `dynamic-prefix.io/address-range` or `dynamic-prefix.io/subnet` to opt them into synchronization.
 
 ### Common Configuration Examples
-
-#### Watch only specific namespaces
-
-```bash
-helm install dynamic-prefix-operator ./charts/dynamic-prefix-operator \
-  --set 'watch.namespaces={production,staging}'
-```
-
-#### Filter pools by label
-
-```bash
-helm install dynamic-prefix-operator ./charts/dynamic-prefix-operator \
-  --set 'watch.ciliumLoadBalancerIPPool.labelSelector.environment=production'
-```
 
 #### Enable Prometheus monitoring
 
@@ -84,10 +46,31 @@ helm install dynamic-prefix-operator ./charts/dynamic-prefix-operator \
   --set serviceMonitor.enabled=true
 ```
 
-#### High availability setup
+#### Limit the Service informer cache
+
+For large clusters, label HA-managed Services and restrict the Service informer
+cache to those opt-in Services:
 
 ```bash
 helm install dynamic-prefix-operator ./charts/dynamic-prefix-operator \
+  --set 'config.serviceSync.cacheLabelSelector=dynamic-prefix.io/name'
+```
+
+Services still use the `dynamic-prefix.io/name` annotation for configuration;
+the matching label is only used to narrow the informer cache.
+
+#### High availability setup
+
+Leader election is enabled by default, but the chart keeps `replicaCount: 1`
+for low-footprint installs. Set `replicaCount` to at least `2` if you want a
+warm standby replica that can take over automatically.
+
+Non-leader replicas intentionally still expose health probes and metrics while
+they wait for the lease; controllers become active only on the elected leader.
+
+```bash
+helm install dynamic-prefix-operator ./charts/dynamic-prefix-operator \
+  --set replicaCount=2 \
   --set podDisruptionBudget.enabled=true \
   --set config.leaderElection.enabled=true
 ```
@@ -98,31 +81,23 @@ helm install dynamic-prefix-operator ./charts/dynamic-prefix-operator \
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `replicaCount` | Number of replicas | `1` |
+| `replicaCount` | Number of replicas (`2+` enables warm-standby HA) | `1` |
 | `image.repository` | Image repository | `ghcr.io/jr42/dynamic-prefix-operator` |
 | `image.tag` | Image tag | Chart appVersion |
 | `image.pullPolicy` | Image pull policy | `IfNotPresent` |
 
-### Watch Configuration
+### Pool Backend Watches
 
-| Parameter | Description | Default |
-|-----------|-------------|---------|
-| `watch.namespaces` | Namespaces to watch | `[]` (all) |
-| `watch.ciliumLoadBalancerIPPool.enabled` | Watch CiliumLoadBalancerIPPool | `true` |
-| `watch.ciliumLoadBalancerIPPool.labelSelector` | Label selector for pools | `{}` |
-| `watch.ciliumCIDRGroup.enabled` | Watch CiliumCIDRGroup | `true` |
-| `watch.ingress.enabled` | Watch Ingress resources | `false` |
-| `watch.ingress.ingressClassName` | Filter by ingress class | `""` |
-| `watch.service.enabled` | Watch Service resources | `false` |
-| `watch.service.types` | Service types to watch | `[LoadBalancer]` |
+Pool backend watches are discovered automatically from installed CRDs. ServiceSync watches Kubernetes Services and can be cache-scoped with `config.serviceSync.cacheLabelSelector`.
 
 ### Operator Configuration
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `config.logLevel` | Log level | `info` |
-| `config.leaderElection.enabled` | Enable leader election | `true` |
+| `config.leaderElection.enabled` | Enable leader election for multi-replica deployments | `true` |
 | `config.metrics.enabled` | Enable metrics endpoint | `true` |
+| `config.serviceSync.cacheLabelSelector` | Optional label selector for the Service informer cache | `""` |
 
 ### Monitoring
 
@@ -130,8 +105,17 @@ helm install dynamic-prefix-operator ./charts/dynamic-prefix-operator \
 |-----------|-------------|---------|
 | `serviceMonitor.enabled` | Create ServiceMonitor | `false` |
 | `serviceMonitor.interval` | Scrape interval | `30s` |
+| `serviceMonitor.tlsConfig` | TLS settings for the scrape when metrics are secure | `{insecureSkipVerify: true}` |
+| `serviceMonitor.scraperServiceAccount.name` | Bind the metrics-reader role to this ServiceAccount | `""` |
 | `networkPolicy.enabled` | Create NetworkPolicy | `false` |
 | `podDisruptionBudget.enabled` | Create PDB | `false` |
+
+With `config.metrics.secure` (the default), metrics are served over HTTPS and
+each scrape is authorized through a SubjectAccessReview. The chart ships a
+`…-metrics-reader` ClusterRole granting `get` on `/metrics`; the scraping
+ServiceAccount must hold it, or scrapes are denied with 403. Set
+`serviceMonitor.scraperServiceAccount.name` (for example `prometheus-k8s` in
+`monitoring`) to have the chart create that binding.
 
 ### Security
 
@@ -139,11 +123,30 @@ helm install dynamic-prefix-operator ./charts/dynamic-prefix-operator \
 |-----------|-------------|---------|
 | `rbac.create` | Create RBAC resources | `true` |
 | `serviceAccount.create` | Create ServiceAccount | `true` |
-| `podSecurityContext.runAsNonRoot` | Run as non-root | `true` |
+| `podSecurityContext.runAsNonRoot` | Run as non-root. False by design: raw ICMPv6 sockets need UID 0 even with `NET_RAW` | `false` |
+| `securityContext.capabilities.add` | `NET_RAW` for Router Advertisement monitoring, `NET_BIND_SERVICE` for the DHCPv6-PD client's UDP 546 bind | `[NET_RAW, NET_BIND_SERVICE]` |
+| `network.hostNetwork` | Share the host network namespace. Required by both acquisition methods; without it the operator installs cleanly and never acquires a prefix | `true` |
+| `kubevip.enabled` | Manage the kube-vip cloud provider's pool ConfigMap. Grants a namespaced Role over ConfigMaps in `kubevip.configMap.namespace` | `false` |
+| `kubevip.configMap.namespace` | Namespace holding the kube-vip pool ConfigMap | `kube-system` |
+| `kubevip.configMap.name` | Name of the kube-vip pool ConfigMap | `kubevip` |
+| `prefixList.enabled` | Write the prefixes, one CIDR per line, into annotated ConfigMaps. Grants a namespaced Role over ConfigMaps in each of `prefixList.namespaces` | `false` |
+| `prefixList.namespaces` | Namespaces whose ConfigMaps the operator may write; not `kubevip.configMap.namespace` | `[]` |
+| `crowdsec.enabled` | Keep CrowdSec LAPI allow markers for the trusted prefixes. The credential is full LAPI decision write access | `false` |
+| `crowdsec.lapiURL` | LAPI base URL | `""` |
+| `crowdsec.dynamicPrefixes` | DynamicPrefix names whose current and draining prefixes get a marker | `[]` |
+| `crowdsec.maxMarkers` | Markers kept per DynamicPrefix; beyond it the oldest draining prefixes lose theirs | `3` |
+| `crowdsec.tls.secretName` | Secret with `tls.crt`, `tls.key`, `ca.crt`; renewals are picked up without a restart | `""` |
+| `crowdsec.tls.clientCertificate` | Log in with `tls.crt`/`tls.key`; false uses the Secret for `ca.crt` only | `true` |
+| `crowdsec.passwordSecret.name` / `.key` / `.machineID` | Password login instead of a client certificate | `""` / `password` / `""` |
+| `crowdsec.lapiService.namespace` / `.name` | LAPI Service; syncs wait for a ready endpoint and re-run when it changes. Grants a namespaced EndpointSlice read Role | `""` |
 
 ## Usage
 
 After installation, create a DynamicPrefix resource:
+
+The defaults above are what DHCPv6-PD needs; if you have overridden
+`network.hostNetwork` or the capability list, restore them before using this
+example.
 
 ```yaml
 apiVersion: dynamic-prefix.io/v1alpha1
@@ -160,7 +163,9 @@ spec:
       prefixLength: 64
 ```
 
-Then annotate resources you want the operator to manage:
+Then annotate resources you want the operator to manage.
+
+### Cilium
 
 ```yaml
 apiVersion: cilium.io/v2alpha1
@@ -172,6 +177,37 @@ metadata:
     dynamic-prefix.io/subnet: loadbalancers
 spec:
   blocks: []  # Managed by operator
+```
+
+### MetalLB
+
+```yaml
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  name: ipv6-pool
+  namespace: metallb-system
+  annotations:
+    dynamic-prefix.io/name: home-ipv6
+    dynamic-prefix.io/subnet: loadbalancers
+spec:
+  addresses: []  # Managed by operator
+```
+
+### Calico
+
+```yaml
+apiVersion: projectcalico.org/v3
+kind: IPPool
+metadata:
+  name: ipv6-pool
+  annotations:
+    dynamic-prefix.io/name: home-ipv6
+    dynamic-prefix.io/subnet: loadbalancers
+spec:
+  cidr: 2001:db8::/64  # Replaced by operator
+  allowedUses:
+    - LoadBalancer
 ```
 
 ## Upgrading

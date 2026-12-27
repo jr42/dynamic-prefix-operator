@@ -1,0 +1,5 @@
+# Artifact Hub repository metadata.
+#
+# To claim the listing, register the Helm repository on artifacthub.io and add
+# the repositoryID it assigns, plus an owners entry:
+# https://artifacthub.io/docs/topics/repositories/#ownership-claim

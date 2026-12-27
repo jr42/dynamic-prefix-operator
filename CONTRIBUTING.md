@@ -140,7 +140,7 @@ When reporting issues, please include:
 
 ## Questions?
 
-- Open a [GitHub Discussion](https://github.com/jr42/dynamic-prefix-operator/discussions)
+- Open a [GitHub issue](https://github.com/jr42/dynamic-prefix-operator/issues)
 - Check existing issues and PRs
 
 ## License

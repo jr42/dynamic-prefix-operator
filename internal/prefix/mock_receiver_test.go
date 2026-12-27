@@ -1,5 +1,6 @@
 /*
 Copyright 2026 jr42.
+Copyright 2026 PKizzle.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -180,7 +181,7 @@ func TestMockReceiver_SimulateError(t *testing.T) {
 		if event.Type != EventTypeFailed {
 			t.Errorf("event.Type = %s, want %s", event.Type, EventTypeFailed)
 		}
-		if event.Error != testErr {
+		if !errors.Is(event.Error, testErr) {
 			t.Errorf("event.Error = %v, want %v", event.Error, testErr)
 		}
 	case <-time.After(time.Second):

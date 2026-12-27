@@ -1,5 +1,6 @@
 /*
 Copyright 2026 jr42.
+Copyright 2026 PKizzle.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -77,8 +78,27 @@ func CalculateSubnet(basePrefix netip.Prefix, cfg SubnetConfig) (Subnet, error) 
 		return Subnet{}, fmt.Errorf("subnet prefix length %d exceeds 128", cfg.PrefixLength)
 	}
 
-	// Get the base address as bytes
-	baseAddr := basePrefix.Addr()
+	// Only 2^(prefixLength - baseBits) subnets of this length exist inside the
+	// base prefix. Rejecting anything beyond that keeps the result within the
+	// delegation -- an index past the end wraps silently, leaving the operator
+	// advertising addresses it does not own -- and it keeps the arithmetic
+	// below inside 128 bits, since FillBytes panics when the value does not fit
+	// the buffer.
+	// The conversion is safe because the caller has already rejected a subnet
+	// prefix shorter than the base, so the difference is in [0, 128].
+	maxSubnets := new(big.Int).Lsh(big.NewInt(1), uint(cfg.PrefixLength-basePrefix.Bits()))
+	if cfg.Offset < 0 || new(big.Int).SetInt64(cfg.Offset).Cmp(maxSubnets) >= 0 {
+		return Subnet{}, fmt.Errorf(
+			"subnet offset %d is out of range for a /%d inside %s: only %s subnets fit",
+			cfg.Offset, cfg.PrefixLength, basePrefix, maxSubnets,
+		)
+	}
+
+	// Get the base address as bytes. Mask first: a prefix built with
+	// netip.PrefixFrom keeps whatever host bits it was handed (a received RA
+	// is not masked), and carrying those through the addition would push the
+	// result past the end of the delegation.
+	baseAddr := basePrefix.Masked().Addr()
 	baseBytes := baseAddr.As16()
 
 	// Convert to big.Int for arithmetic

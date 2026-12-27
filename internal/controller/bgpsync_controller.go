@@ -1,5 +1,6 @@
 /*
 Copyright 2026 jr42.
+Copyright 2026 PKizzle.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -18,10 +19,10 @@ package controller
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
-	"reflect"
 
+	"k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -33,20 +34,18 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
-	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	dynamicprefixiov1alpha1 "github.com/jr42/dynamic-prefix-operator/api/v1alpha1"
+	acdynamicprefixv1alpha1 "github.com/jr42/dynamic-prefix-operator/api/v1alpha1/applyconfiguration/api/v1alpha1"
 )
 
-var (
-	// CiliumBGPAdvertisementGVK is the GroupVersionKind for CiliumBGPAdvertisement.
-	CiliumBGPAdvertisementGVK = schema.GroupVersionKind{
-		Group:   "cilium.io",
-		Version: "v2alpha1",
-		Kind:    "CiliumBGPAdvertisement",
-	}
-)
+// DefaultCiliumBGPAdvertisementGVK is the default GVK used when CiliumVersions is not injected.
+var DefaultCiliumBGPAdvertisementGVK = schema.GroupVersionKind{
+	Group:   ciliumAPIGroup,
+	Version: "v2",
+	Kind:    kindCiliumBGPAdvertisement,
+}
 
 const (
 	// LabelManagedBy identifies resources managed by this operator.
@@ -64,6 +63,24 @@ const (
 type BGPSyncReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
+	// CiliumVersions holds the resolved Cilium API versions. If nil, defaults are used.
+	CiliumVersions *CiliumVersions
+}
+
+// bgpAdvGVK returns the GVK for CiliumBGPAdvertisement.
+func (r *BGPSyncReconciler) bgpAdvGVK() schema.GroupVersionKind {
+	if r.CiliumVersions != nil {
+		return r.CiliumVersions.BGPAdvertisement
+	}
+	return DefaultCiliumBGPAdvertisementGVK
+}
+
+// lbIPPoolGVK returns the GVK for CiliumLoadBalancerIPPool.
+func (r *BGPSyncReconciler) lbIPPoolGVK() schema.GroupVersionKind {
+	if r.CiliumVersions != nil {
+		return r.CiliumVersions.LoadBalancerIPPool
+	}
+	return DefaultCiliumLBIPPoolGVK
 }
 
 // +kubebuilder:rbac:groups=cilium.io,resources=ciliumbgpadvertisements,verbs=get;list;watch;create;update;patch;delete
@@ -87,33 +104,44 @@ func (r *BGPSyncReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	// Track which advertisements we expect to exist
 	expectedAdvertisements := make(map[string]bool)
 
-	// Create or update advertisements for each subnet with BGP enabled
+	// Create or update advertisements for each subnet with BGP enabled.
+	// Failures are collected rather than dropped: returning nil would leave a
+	// failed create, an update conflict or a failed delete unretried and absent
+	// from controller_runtime_reconcile_errors_total, so an advertisement could
+	// stay missing or stale until the next spec change. One subnet's failure
+	// must still not stop the others, hence the join.
+	var syncErrs []error
 	for _, subnet := range subnetsWithBGP {
 		advName := r.advertisementName(dp.Name, subnet.Name)
 		expectedAdvertisements[advName] = true
 
 		if err := r.reconcileAdvertisement(ctx, &dp, &subnet); err != nil {
 			log.Error(err, "Failed to reconcile BGP advertisement", "subnet", subnet.Name)
-			// Continue with other subnets
+			syncErrs = append(syncErrs, fmt.Errorf("subnet %q: %w", subnet.Name, err))
 		}
 	}
 
 	// Delete orphaned advertisements (subnets that no longer have BGP enabled)
 	if err := r.deleteOrphanedAdvertisements(ctx, &dp, expectedAdvertisements); err != nil {
 		log.Error(err, "Failed to delete orphaned advertisements")
+		syncErrs = append(syncErrs, fmt.Errorf("delete orphaned advertisements: %w", err))
 	}
 
 	// Update DynamicPrefix status with advertisement names
 	if err := r.updateStatus(ctx, &dp, subnetsWithBGP); err != nil {
 		log.Error(err, "Failed to update DynamicPrefix status")
-		return ctrl.Result{}, err
+		syncErrs = append(syncErrs, fmt.Errorf("update status: %w", err))
 	}
 
-	return ctrl.Result{}, nil
+	// Surfacing the failures lets controller-runtime retry them with backoff
+	// and counts them in the reconcile error metric.
+	return ctrl.Result{}, errors.Join(syncErrs...)
 }
 
 // getSubnetsWithBGP returns subnets that have BGP advertisement enabled.
-func (r *BGPSyncReconciler) getSubnetsWithBGP(dp *dynamicprefixiov1alpha1.DynamicPrefix) []dynamicprefixiov1alpha1.SubnetSpec {
+func (r *BGPSyncReconciler) getSubnetsWithBGP(
+	dp *dynamicprefixiov1alpha1.DynamicPrefix,
+) []dynamicprefixiov1alpha1.SubnetSpec {
 	var result []dynamicprefixiov1alpha1.SubnetSpec
 	for _, subnet := range dp.Spec.Subnets {
 		if subnet.BGP != nil && subnet.BGP.Advertise {
@@ -125,6 +153,15 @@ func (r *BGPSyncReconciler) getSubnetsWithBGP(dp *dynamicprefixiov1alpha1.Dynami
 
 // advertisementName generates the name for a CiliumBGPAdvertisement resource.
 func (r *BGPSyncReconciler) advertisementName(dpName, subnetName string) string {
+	return advertisementName(dpName, subnetName)
+}
+
+// advertisementName is the name of the CiliumBGPAdvertisement managed for one
+// subnet. Package-level because two controllers derive it: BGPSync to manage
+// the object, and the DynamicPrefix reconciler to publish it in status --
+// status.subnets is an atomic list with a single owner, so the field has to
+// come from the list's writer, and the name is pure spec.
+func advertisementName(dpName, subnetName string) string {
 	return fmt.Sprintf("dp-%s-%s", dpName, subnetName)
 }
 
@@ -149,7 +186,7 @@ func (r *BGPSyncReconciler) reconcileAdvertisement(
 
 	// Create or update the advertisement
 	adv := &unstructured.Unstructured{}
-	adv.SetGroupVersionKind(CiliumBGPAdvertisementGVK)
+	adv.SetGroupVersionKind(r.bgpAdvGVK())
 	adv.SetName(advName)
 
 	// Check if it exists
@@ -162,8 +199,8 @@ func (r *BGPSyncReconciler) reconcileAdvertisement(
 		// Create new advertisement
 		adv = &unstructured.Unstructured{
 			Object: map[string]interface{}{
-				"apiVersion": "cilium.io/v2alpha1",
-				"kind":       "CiliumBGPAdvertisement",
+				"apiVersion": APIVersion(r.bgpAdvGVK()),
+				"kind":       kindCiliumBGPAdvertisement,
 				"metadata": map[string]interface{}{
 					"name": advName,
 					"labels": map[string]interface{}{
@@ -172,7 +209,7 @@ func (r *BGPSyncReconciler) reconcileAdvertisement(
 						LabelSubnetName:        subnet.Name,
 					},
 				},
-				"spec": advSpec,
+				fieldSpec: advSpec,
 			},
 		}
 
@@ -187,9 +224,6 @@ func (r *BGPSyncReconciler) reconcileAdvertisement(
 		log.Info("Created CiliumBGPAdvertisement", "name", advName, "subnet", subnet.Name)
 	} else {
 		// Check if the spec or labels actually changed before updating
-		existingSpec, _ := json.Marshal(adv.Object["spec"])
-		newSpecJSON, _ := json.Marshal(advSpec)
-
 		labels := adv.GetLabels()
 		if labels == nil {
 			labels = make(map[string]string)
@@ -198,8 +232,8 @@ func (r *BGPSyncReconciler) reconcileAdvertisement(
 			labels[LabelDynamicPrefixName] != dp.Name ||
 			labels[LabelSubnetName] != subnet.Name
 
-		if !reflect.DeepEqual(existingSpec, newSpecJSON) || labelsChanged {
-			adv.Object["spec"] = advSpec
+		if !equality.Semantic.DeepEqual(adv.Object[fieldSpec], advSpec) || labelsChanged {
+			adv.Object[fieldSpec] = advSpec
 			labels[LabelManagedBy] = LabelManagedByValue
 			labels[LabelDynamicPrefixName] = dp.Name
 			labels[LabelSubnetName] = subnet.Name
@@ -224,11 +258,7 @@ func (r *BGPSyncReconciler) getPoolServiceSelector(
 ) (map[string]interface{}, error) {
 	// List all CiliumLoadBalancerIPPools with matching annotations
 	poolList := &unstructured.UnstructuredList{}
-	poolList.SetGroupVersionKind(schema.GroupVersionKind{
-		Group:   "cilium.io",
-		Version: "v2alpha1",
-		Kind:    "CiliumLoadBalancerIPPoolList",
-	})
+	poolList.SetGroupVersionKind(ListGVK(r.lbIPPoolGVK()))
 
 	if err := r.List(ctx, poolList); err != nil {
 		return nil, fmt.Errorf("failed to list CiliumLoadBalancerIPPools: %w", err)
@@ -247,8 +277,14 @@ func (r *BGPSyncReconciler) getPoolServiceSelector(
 		}
 
 		// Found the matching pool, extract serviceSelector
-		selector, found, err := unstructured.NestedMap(pool.Object, "spec", "serviceSelector")
-		if err != nil || !found {
+		selector, found, err := unstructured.NestedMap(pool.Object, fieldSpec, "serviceSelector")
+		if err != nil {
+			// A selector that is present but unreadable is not the same as one
+			// that is absent: treating it as absent builds an advertisement that
+			// matches every Service instead of the intended subset.
+			return nil, fmt.Errorf("failed to read spec.serviceSelector on pool %s: %w", pool.GetName(), err)
+		}
+		if !found {
 			return nil, nil // No selector defined
 		}
 		return selector, nil
@@ -299,11 +335,7 @@ func (r *BGPSyncReconciler) deleteOrphanedAdvertisements(
 
 	// List all advertisements managed by this operator for this DynamicPrefix
 	advList := &unstructured.UnstructuredList{}
-	advList.SetGroupVersionKind(schema.GroupVersionKind{
-		Group:   "cilium.io",
-		Version: "v2alpha1",
-		Kind:    "CiliumBGPAdvertisementList",
-	})
+	advList.SetGroupVersionKind(ListGVK(r.bgpAdvGVK()))
 
 	if err := r.List(ctx, advList, client.MatchingLabels{
 		LabelManagedBy:         LabelManagedByValue,
@@ -325,47 +357,34 @@ func (r *BGPSyncReconciler) deleteOrphanedAdvertisements(
 	return nil
 }
 
-// updateStatus updates the DynamicPrefix status with BGP advertisement information.
+// updateStatus reflects the advertisements' state in the BGPAdvertisementReady
+// condition.
+//
+// Applied under this controller's own field manager, so the write owns exactly
+// that condition entry -- conditions merge per type -- and cannot collide with
+// the other status writers. The bgpAdvertisement field on subnets is not
+// written here: status.subnets is an atomic list with a single owner, the
+// DynamicPrefix reconciler, which derives the name the same way this
+// controller does.
 func (r *BGPSyncReconciler) updateStatus(
 	ctx context.Context,
 	dp *dynamicprefixiov1alpha1.DynamicPrefix,
 	subnetsWithBGP []dynamicprefixiov1alpha1.SubnetSpec,
 ) error {
-	// Build a map of subnet name to advertisement name
-	advNames := make(map[string]string)
-	for _, subnet := range subnetsWithBGP {
-		advNames[subnet.Name] = r.advertisementName(dp.Name, subnet.Name)
-	}
-
-	// Update subnet status with advertisement names
-	statusChanged := false
-	for i := range dp.Status.Subnets {
-		advName, hasBGP := advNames[dp.Status.Subnets[i].Name]
-		if hasBGP {
-			if dp.Status.Subnets[i].BGPAdvertisement != advName {
-				dp.Status.Subnets[i].BGPAdvertisement = advName
-				statusChanged = true
-			}
-		} else {
-			if dp.Status.Subnets[i].BGPAdvertisement != "" {
-				dp.Status.Subnets[i].BGPAdvertisement = ""
-				statusChanged = true
-			}
-		}
-	}
-
-	// Update BGPAdvertisementReady condition
+	// LastTransitionTime is carried over while the status value is unchanged --
+	// apply requires the writer to state the whole entry, so the timestamp
+	// cannot be left to the server.
 	condition := r.buildBGPCondition(ctx, dp, subnetsWithBGP)
-	existingCondition := r.findCondition(dp.Status.Conditions, dynamicprefixiov1alpha1.ConditionTypeBGPAdvertisementReady)
-	if existingCondition == nil || existingCondition.Status != condition.Status || existingCondition.Message != condition.Message {
-		r.setCondition(&dp.Status.Conditions, condition)
-		statusChanged = true
+	entry, changed := conditionApplyEntry(dp,
+		condition.Type, condition.Status, condition.Reason, condition.Message)
+	if !changed {
+		return nil
 	}
 
-	if statusChanged {
-		if err := r.Status().Update(ctx, dp); err != nil {
-			return fmt.Errorf("failed to update status: %w", err)
-		}
+	ac := acdynamicprefixv1alpha1.DynamicPrefix(dp.Name).
+		WithStatus(acdynamicprefixv1alpha1.DynamicPrefixStatus().WithConditions(entry))
+	if err := r.Status().Apply(ctx, ac, client.FieldOwner(fieldOwnerBGPSync), client.ForceOwnership); err != nil {
+		return fmt.Errorf("failed to update status: %w", err)
 	}
 
 	return nil
@@ -379,10 +398,11 @@ func (r *BGPSyncReconciler) buildBGPCondition(
 ) metav1.Condition {
 	if len(subnetsWithBGP) == 0 {
 		return metav1.Condition{
-			Type:    dynamicprefixiov1alpha1.ConditionTypeBGPAdvertisementReady,
-			Status:  metav1.ConditionFalse,
-			Reason:  "NoBGPSubnets",
-			Message: "No subnets have BGP advertisement enabled",
+			Type:               dynamicprefixiov1alpha1.ConditionTypeBGPAdvertisementReady,
+			Status:             metav1.ConditionFalse,
+			Reason:             "NoBGPSubnets",
+			Message:            "No subnets have BGP advertisement enabled",
+			LastTransitionTime: metav1.Now(),
 		}
 	}
 
@@ -391,7 +411,7 @@ func (r *BGPSyncReconciler) buildBGPCondition(
 	for _, subnet := range subnetsWithBGP {
 		advName := r.advertisementName(dp.Name, subnet.Name)
 		adv := &unstructured.Unstructured{}
-		adv.SetGroupVersionKind(CiliumBGPAdvertisementGVK)
+		adv.SetGroupVersionKind(r.bgpAdvGVK())
 		if err := r.Get(ctx, types.NamespacedName{Name: advName}, adv); err != nil {
 			allReady = false
 			break
@@ -400,74 +420,44 @@ func (r *BGPSyncReconciler) buildBGPCondition(
 
 	if allReady {
 		return metav1.Condition{
-			Type:    dynamicprefixiov1alpha1.ConditionTypeBGPAdvertisementReady,
-			Status:  metav1.ConditionTrue,
-			Reason:  "AdvertisementsReady",
-			Message: fmt.Sprintf("%d BGP advertisement(s) configured", len(subnetsWithBGP)),
+			Type:               dynamicprefixiov1alpha1.ConditionTypeBGPAdvertisementReady,
+			Status:             metav1.ConditionTrue,
+			Reason:             "AdvertisementsReady",
+			Message:            fmt.Sprintf("%d BGP advertisement(s) configured", len(subnetsWithBGP)),
+			LastTransitionTime: metav1.Now(),
 		}
 	}
 
 	return metav1.Condition{
-		Type:    dynamicprefixiov1alpha1.ConditionTypeBGPAdvertisementReady,
-		Status:  metav1.ConditionFalse,
-		Reason:  "AdvertisementsPending",
-		Message: "Some BGP advertisements are not yet ready",
+		Type:               dynamicprefixiov1alpha1.ConditionTypeBGPAdvertisementReady,
+		Status:             metav1.ConditionFalse,
+		Reason:             "AdvertisementsPending",
+		Message:            "Some BGP advertisements are not yet ready",
+		LastTransitionTime: metav1.Now(),
 	}
-}
-
-// findCondition finds a condition by type.
-func (r *BGPSyncReconciler) findCondition(conditions []metav1.Condition, conditionType string) *metav1.Condition {
-	for i := range conditions {
-		if conditions[i].Type == conditionType {
-			return &conditions[i]
-		}
-	}
-	return nil
-}
-
-// setCondition updates or adds a condition, preserving LastTransitionTime
-// when the status has not changed (per Kubernetes convention).
-func (r *BGPSyncReconciler) setCondition(conditions *[]metav1.Condition, condition metav1.Condition) {
-	now := metav1.Now()
-	for i := range *conditions {
-		if (*conditions)[i].Type == condition.Type {
-			if (*conditions)[i].Status == condition.Status {
-				// Status unchanged — preserve the existing transition time
-				condition.LastTransitionTime = (*conditions)[i].LastTransitionTime
-			} else {
-				condition.LastTransitionTime = now
-			}
-			(*conditions)[i] = condition
-			return
-		}
-	}
-	// New condition
-	condition.LastTransitionTime = now
-	*conditions = append(*conditions, condition)
 }
 
 // SetupWithManager sets up the controller with the Manager.
 func (r *BGPSyncReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	// Watch CiliumBGPAdvertisement for owned resources
 	bgpAdv := &unstructured.Unstructured{}
-	bgpAdv.SetGroupVersionKind(CiliumBGPAdvertisementGVK)
+	bgpAdv.SetGroupVersionKind(r.bgpAdvGVK())
 
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("bgpsync").
-		For(&dynamicprefixiov1alpha1.DynamicPrefix{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		For(&dynamicprefixiov1alpha1.DynamicPrefix{}, builder.WithPredicates(dynamicPrefixDependentChangePredicate())).
 		Owns(bgpAdv).
 		Watches(&unstructured.Unstructured{
 			Object: map[string]interface{}{
-				"apiVersion": "cilium.io/v2alpha1",
-				"kind":       "CiliumLoadBalancerIPPool",
+				"apiVersion": APIVersion(r.lbIPPoolGVK()),
+				"kind":       kindCiliumLoadBalancerIPPool,
 			},
-		}, handler.EnqueueRequestsFromMapFunc(r.findDynamicPrefixForPool),
-			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		}, handler.EnqueueRequestsFromMapFunc(r.findDynamicPrefixForPool)).
 		Complete(r)
 }
 
 // findDynamicPrefixForPool maps a CiliumLoadBalancerIPPool to its referenced DynamicPrefix.
-func (r *BGPSyncReconciler) findDynamicPrefixForPool(ctx context.Context, obj client.Object) []reconcile.Request {
+func (r *BGPSyncReconciler) findDynamicPrefixForPool(_ context.Context, obj client.Object) []reconcile.Request {
 	annotations := obj.GetAnnotations()
 	if annotations == nil {
 		return nil

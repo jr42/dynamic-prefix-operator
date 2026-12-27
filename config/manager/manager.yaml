@@ -50,9 +50,17 @@ spec:
       #             operator: In
       #             values:
       #               - linux
+      # Router Advertisements arrive on the host's interfaces, so the operator has
+      # to share the host network namespace to see them at all. Without this the
+      # manifest installs cleanly and then never acquires a prefix -- which is why
+      # it is here rather than left as something to patch in afterwards.
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
       securityContext:
-        # NOTE: This operator requires root and NET_RAW capability for raw socket access
-        # needed by RA monitoring (ICMPv6) and DHCPv6-PD client functionality.
+        # NOTE: This operator requires root for raw socket access. The capability
+        # set the container needs is on the container securityContext below:
+        # NET_RAW for RA monitoring (ICMPv6) and NET_BIND_SERVICE for the
+        # DHCPv6-PD client's UDP 546 bind.
         runAsNonRoot: false
         runAsUser: 0
         seccompProfile:
@@ -63,6 +71,9 @@ spec:
         args:
           - --leader-elect
           - --health-probe-bind-address=:8081
+          - --zap-devel=false
+          - --zap-encoder=json
+          - --zap-log-level=info
         image: controller:latest
         name: manager
         ports: []
@@ -73,7 +84,12 @@ spec:
             drop:
             - "ALL"
             add:
+            # ICMPv6 socket for Router Advertisement monitoring.
             - "NET_RAW"
+            # UDP 546, the port RFC 8415 gives DHCPv6 clients. `drop: ALL` takes
+            # this away from root too, so without it the bind fails with EACCES
+            # and no prefix is ever delegated.
+            - "NET_BIND_SERVICE"
         livenessProbe:
           httpGet:
             path: /healthz
