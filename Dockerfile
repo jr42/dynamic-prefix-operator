@@ -29,7 +29,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -a -o ma
 # Refer to https://github.com/GoogleContainerTools/distroless for more details
 # NOTE: Using regular distroless (not :nonroot) because raw ICMPv6 sockets
 # for RA monitoring require root even with CAP_NET_RAW.
-FROM gcr.io/distroless/static:latest@sha256:9197324ba51d9cd071af8505989365c006adf9d6d2067eada25aef00abbb5278
+FROM gcr.io/distroless/static:latest@sha256:4c2cd1dee442c9a99924a378c7c126fac8fef14771579ef567c3f2bdd7a5122a
 WORKDIR /
 COPY --from=builder /workspace/manager .
 # User is controlled via Kubernetes securityContext (default: root for raw socket access)
