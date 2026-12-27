@@ -191,8 +191,7 @@ metadata:
   annotations:
     dynamic-prefix.io/name: home-ipv6           # Which DynamicPrefix
     dynamic-prefix.io/address-range: loadbalancers  # Which address range
-spec:
-  blocks: []  # Operator manages this
+spec: {}  # The operator adds spec.blocks
 ```
 
 This follows the [1Password Operator](https://github.com/1Password/onepassword-operator) pattern:

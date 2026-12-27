@@ -116,8 +116,7 @@ metadata:
   annotations:
     dynamic-prefix.io/name: home-ipv6
     dynamic-prefix.io/address-range: loadbalancers
-spec:
-  blocks: []  # Operator manages this
+spec: {}  # The operator adds spec.blocks
 ```
 
 #### MetalLB
@@ -152,6 +151,53 @@ spec:
   allowedUses:
     - LoadBalancer
 ```
+
+#### Using ArgoCD
+
+The operator writes into resources that ArgoCD applies from Git. If Git sets a
+field the operator fills, even to an empty list such as `blocks: []`, every
+ArgoCD sync resets it until the operator writes it again. With self-heal on, the
+two can keep overwriting each other.
+
+- **`CiliumLoadBalancerIPPool`:** leave `spec.blocks` out of the manifest, as in
+  the example above. ArgoCD doesn't touch fields that aren't in Git, so nothing
+  else is needed. If you keep blocks of your own in Git, for example for IPv4,
+  treat the pool like the kinds below, with the pointer `/spec/blocks`. ArgoCD
+  then also ignores later changes to your own blocks.
+- **Everything else:** `externalCIDRs`, `addresses` and `cidr` are required, so
+  they have to be in Git. Tell ArgoCD to leave them alone, in the `Application`
+  that contains the resource:
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+spec:
+  ignoreDifferences:
+    - group: cilium.io
+      kind: CiliumCIDRGroup
+      jsonPointers:
+        - /spec/externalCIDRs
+    - group: metallb.io
+      kind: IPAddressPool
+      jsonPointers:
+        - /spec/addresses
+    - group: projectcalico.org
+      kind: IPPool
+      jsonPointers:
+        - /spec/cidr
+  syncPolicy:
+    syncOptions:
+      # Required. Without it, ignoreDifferences only hides the difference and a
+      # sync still overwrites the field.
+      - RespectIgnoreDifferences=true
+```
+
+Keep only the kinds you use, and add `name:` to an entry if the `Application`
+also contains pools you manage by hand. For ConfigMaps the operator fills
+(kube-vip, prefix lists), use the pointer to the managed key, for example
+`/data/cidr-global`.
+
+The Helm chart can't set this for you, because it belongs to your `Application`.
 
 ### 4. Watch the operator populate the pool
 

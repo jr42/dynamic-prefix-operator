@@ -338,6 +338,41 @@ func TestAnnotationConstants(t *testing.T) {
 	}
 }
 
+// TestCiliumPoolWithoutBlocksIsFilled covers the manifest the docs recommend for
+// ArgoCD: spec.blocks is left out of Git, so a sync never resets it. The operator
+// has to add the field itself.
+func TestCiliumPoolWithoutBlocksIsFilled(t *testing.T) {
+	ctx := context.Background()
+	scheme := newPoolBackendTestScheme(t)
+
+	pool := &unstructured.Unstructured{
+		Object: map[string]interface{}{
+			keyMetadata: map[string]interface{}{keyName: "no-blocks"},
+			fieldSpec:   map[string]interface{}{},
+		},
+	}
+	pool.SetGroupVersionKind(DefaultCiliumLBIPPoolGVK)
+
+	fakeClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(pool).Build()
+	reconciler := &PoolSyncReconciler{Client: fakeClient, Scheme: scheme}
+	backend := ciliumLoadBalancerIPPoolBackend{resourceGVK: DefaultCiliumLBIPPoolGVK}
+
+	updated, err := backend.update(ctx, reconciler, pool, []poolConfiguration{{cidr: testPrefix3Len64}}, nil)
+	if err != nil || !updated {
+		t.Fatalf("backend.update() = %v, %v, want true, nil", updated, err)
+	}
+
+	fetched := &unstructured.Unstructured{}
+	fetched.SetGroupVersionKind(DefaultCiliumLBIPPoolGVK)
+	if err := fakeClient.Get(ctx, types.NamespacedName{Name: "no-blocks"}, fetched); err != nil {
+		t.Fatalf("failed to fetch pool: %v", err)
+	}
+	blocks, _, err := unstructured.NestedSlice(fetched.Object, fieldSpec, "blocks")
+	if err != nil || len(blocks) != 1 || blockKeyOf(blocks[0]) != "cidr="+testPrefix3Len64 {
+		t.Fatalf("spec.blocks = %v (err %v), want the one block for %s", blocks, err, testPrefix3Len64)
+	}
+}
+
 func TestMetalLBIPAddressPoolBackendUpdate(t *testing.T) {
 	ctx := context.Background()
 	scheme := newPoolBackendTestScheme(t)
