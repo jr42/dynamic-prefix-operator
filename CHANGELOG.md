@@ -7,7 +7,67 @@ Versions v0.0.3 to v0.0.26 were released from
 That work was merged back into this repository after v0.0.26. Their entries
 below are kept as written, so "upstream" and links in them mean the fork's view.
 
-## Unreleased
+## v0.1.0 - 2026-12-27
+
+This release brings the development of
+[PKizzle's fork](https://github.com/PKizzle/dynamic-prefix-operator) back into
+this repository and fixes two more bugs on top of it.
+
+**Credits:** almost everything new since v0.0.2 was designed, written and
+released by Philipp Kolberg ([@PKizzle](https://github.com/PKizzle)) as
+v0.0.3 to v0.0.26 of the fork. Thank you! The commits keep their original
+authorship, and the entries below describe each step in detail.
+
+### Highlights since v0.0.2, all from the fork
+
+- A prefix change reaches pools and Services right away. In v0.0.2 the pool
+  controller ignored status updates, so pools could stay on the old prefix for
+  hours.
+- The operator records which entries it wrote. Retired prefixes are now removed
+  from pools and Services, your own entries are kept, and a subnet outside the
+  delegated prefix no longer causes an endless write loop (#16).
+- Cilium API versions are discovered, so `cilium.io/v2` is used where available
+  (#2, #18, #19).
+- DynamicPrefixes on the same interface share one receiver (#17), and the
+  Services the operator caches can be limited by label (#20).
+- `dynamic-prefix.io/skip-external-dns-update` leaves a Service's DNS target
+  alone (#5).
+- Prefixes expire with their lease. Router Advertisements can be limited to
+  trusted routers, and accepted prefixes by length.
+- New backends: MetalLB, Calico, kube-vip, prefix-list ConfigMaps and CrowdSec.
+  The last three are off by default.
+- Prometheus metrics, Kubernetes events, signed images, SBOMs and a Helm
+  repository.
+
+### Fixed
+
+- HA mode: a Service bound to a named range or subnet
+  (`service-address-range`, `service-subnet`) now moves to the new prefix after
+  a rotation. It kept requesting its old address, and DNS kept pointing there.
+- Router Advertisements: a deprecated prefix (preferred lifetime 0) no longer
+  wins over one that is still preferred. Routers advertise the outgoing prefix
+  this way while renumbering, so the operator could stay on it or switch back.
+- The chart and `install.yaml` published with a release now name an image tag
+  that exists. Those of v0.0.2 asked for `v0.0.2`, but only `0.0.2` was pushed.
+
+### Upgrading from v0.0.2
+
+- **Update the CRD first.** Helm does not upgrade files in `crds/`:
+  `kubectl apply --server-side -f https://raw.githubusercontent.com/jr42/dynamic-prefix-operator/v0.1.0/config/crd/bases/dynamic-prefix.io_dynamicprefixes.yaml`
+- **Upgrade the chart together with the image.** The new version needs
+  additional RBAC rules.
+- **Image tags now start with `v`**, for example `v0.1.0`. Existing tags such as
+  `0.0.2` stay available.
+- **Metrics moved** from HTTP on port 8080 to authenticated HTTPS on port 8443.
+  Set `serviceMonitor.scraperServiceAccount` to let your Prometheus read them,
+  or set `config.metrics.secure: false` and
+  `config.metrics.bindAddress: ":8080"` to keep the old behaviour.
+- **`network.hostNetwork` is now on by default**, because the operator has to see
+  the uplink interface. The default memory limit is 256Mi, up from 128Mi.
+- The CRD validates more: duplicate names in `addressRanges` or `subnets`,
+  negative subnet offsets, and a missing acquisition method are now rejected.
+- The Go module path is still `github.com/jr42/dynamic-prefix-operator`. If you
+  are coming from the fork, change the image and chart to `ghcr.io/jr42/...`.
 
 ## v0.0.26 - 2026-12-24
 

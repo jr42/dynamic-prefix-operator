@@ -349,7 +349,7 @@ annotations:
 |------------|-------------|
 | `dynamic-prefix.io/name` | Name of the DynamicPrefix CR (required) |
 | `dynamic-prefix.io/suffix` | Static IPv6 suffix (e.g., `::ffff:0:2`). Preferred for dual-stack setups — operator calculates full IPv6 from prefix + suffix |
-| `dynamic-prefix.io/service-address-range` | Which address range for IP calculation (legacy mode) |
+| `dynamic-prefix.io/service-address-range` | Address range the Service's assigned IP comes from. After a prefix change the operator requests the same position in the new prefix |
 | `dynamic-prefix.io/skip-external-dns-update` | Set to `"true"` to prevent the operator from managing the `external-dns.kubernetes.io/target` annotation on this Service. `lbipam.cilium.io/ips` is still managed normally |
 
 ## Supported Annotations
@@ -921,6 +921,15 @@ Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE) for details.
+
+## Credits
+
+Dynamic Prefix Operator was started by [@jr42](https://github.com/jr42).
+Philipp Kolberg ([@PKizzle](https://github.com/PKizzle)) wrote most of what it is
+today in [their fork](https://github.com/PKizzle/dynamic-prefix-operator), which was
+merged back for v0.1.0: ownership tracking, prefix expiry, the hardened DHCPv6-PD
+client, Router Advertisement validation, the MetalLB, Calico, kube-vip, prefix-list
+and CrowdSec backends, metrics and events, and the release pipeline.
 
 ## Acknowledgments
 

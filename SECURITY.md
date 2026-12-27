@@ -7,7 +7,7 @@ Report suspected vulnerabilities through GitHub's private advisory form:
 
 Please do not open a public issue for anything exploitable.
 
-This is a single-maintainer project, so expect an acknowledgement within about a
+This is a small volunteer project, so expect an acknowledgement within about a
 week rather than within hours. A report that includes the version, the install
 method (Helm chart or `install.yaml`), and what an attacker gains is much faster
 to act on than one that does not.
