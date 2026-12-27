@@ -87,4 +87,4 @@ and are then denied with 403.
 == Documentation ==
 
 For more information, visit:
-https://github.com/pkizzle/dynamic-prefix-operator
+https://github.com/jr42/dynamic-prefix-operator

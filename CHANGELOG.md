@@ -1,8 +1,13 @@
 # Changelog
 
-All notable changes to the `PKizzle/dynamic-prefix-operator` fork are documented here.
+All notable changes to Dynamic Prefix Operator are documented here.
 
-This changelog follows the fork's published GitHub releases and does not align with upstream's releases.
+Versions v0.0.3 to v0.0.26 were released from
+[PKizzle's fork](https://github.com/PKizzle/dynamic-prefix-operator), by PKizzle.
+That work was merged back into this repository after v0.0.26. Their entries
+below are kept as written, so "upstream" and links in them mean the fork's view.
+
+## Unreleased
 
 ## v0.0.26 - 2026-12-24
 

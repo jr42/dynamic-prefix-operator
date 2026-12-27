@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pkizzle/dynamic-prefix-operator/internal/prefix"
+	"github.com/jr42/dynamic-prefix-operator/internal/prefix"
 )
 
 // rejectingReceiver stands in for an RA receiver on a link where something is

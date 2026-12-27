@@ -17,13 +17,13 @@ keywords:
   - cilium
   - networking
 
-home: https://github.com/pkizzle/dynamic-prefix-operator
+home: https://github.com/jr42/dynamic-prefix-operator
 sources:
-  - https://github.com/pkizzle/dynamic-prefix-operator
+  - https://github.com/jr42/dynamic-prefix-operator
 
 maintainers:
-  - name: pkizzle
-    url: https://github.com/pkizzle
+  - name: jr42
+    url: https://github.com/jr42
 
 annotations:
   artifacthub.io/license: Apache-2.0

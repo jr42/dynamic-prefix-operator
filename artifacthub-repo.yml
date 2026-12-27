@@ -1,5 +1,5 @@
 # Artifact Hub repository metadata.
-repositoryID: 7beb304e-0d5d-406f-9708-bac09dbc3e15
-owners:
-  - name: pkizzle
-    email: philipp.kolberg@t-online.de
+#
+# To claim the listing, register the Helm repository on artifacthub.io and add
+# the repositoryID it assigns, plus an owners entry:
+# https://artifacthub.io/docs/topics/repositories/#ownership-claim

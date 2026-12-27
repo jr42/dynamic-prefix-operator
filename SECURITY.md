@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Report suspected vulnerabilities through GitHub's private advisory form:
-[**Report a vulnerability**](https://github.com/PKizzle/dynamic-prefix-operator/security/advisories/new).
+[**Report a vulnerability**](https://github.com/jr42/dynamic-prefix-operator/security/advisories/new).
 
 Please do not open a public issue for anything exploitable.
 

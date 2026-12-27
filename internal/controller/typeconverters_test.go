@@ -22,7 +22,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/managedfields"
 	clientgoapplyconfigurations "k8s.io/client-go/applyconfigurations"
 
-	"github.com/pkizzle/dynamic-prefix-operator/api/v1alpha1/applyconfiguration"
+	"github.com/jr42/dynamic-prefix-operator/api/v1alpha1/applyconfiguration"
 )
 
 // testTypeConverters is the converter chain for fake clients whose tests

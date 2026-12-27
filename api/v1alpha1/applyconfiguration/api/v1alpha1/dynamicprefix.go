@@ -3,8 +3,8 @@
 package v1alpha1
 
 import (
-	apiv1alpha1 "github.com/pkizzle/dynamic-prefix-operator/api/v1alpha1"
-	internal "github.com/pkizzle/dynamic-prefix-operator/api/v1alpha1/applyconfiguration/internal"
+	apiv1alpha1 "github.com/jr42/dynamic-prefix-operator/api/v1alpha1"
+	internal "github.com/jr42/dynamic-prefix-operator/api/v1alpha1/applyconfiguration/internal"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	types "k8s.io/apimachinery/pkg/types"
 	managedfields "k8s.io/apimachinery/pkg/util/managedfields"
@@ -45,7 +45,7 @@ func DynamicPrefix(name string) *DynamicPrefixApplyConfiguration {
 // applied if another fieldManager has updated or force applied any of the previously applied fields.
 func ExtractDynamicPrefixFrom(dynamicPrefix *apiv1alpha1.DynamicPrefix, fieldManager string, subresource string) (*DynamicPrefixApplyConfiguration, error) {
 	b := &DynamicPrefixApplyConfiguration{}
-	err := managedfields.ExtractInto(dynamicPrefix, internal.Parser().Type("com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.DynamicPrefix"), fieldManager, b, subresource)
+	err := managedfields.ExtractInto(dynamicPrefix, internal.Parser().Type("com.github.jr42.dynamic-prefix-operator.api.v1alpha1.DynamicPrefix"), fieldManager, b, subresource)
 	if err != nil {
 		return nil, err
 	}

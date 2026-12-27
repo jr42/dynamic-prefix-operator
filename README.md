@@ -1,8 +1,8 @@
 # Dynamic Prefix Operator
 
-[![Tests](https://github.com/PKizzle/dynamic-prefix-operator/actions/workflows/test.yml/badge.svg)](https://github.com/PKizzle/dynamic-prefix-operator/actions/workflows/test.yml)
-[![Build](https://github.com/PKizzle/dynamic-prefix-operator/actions/workflows/docker.yaml/badge.svg)](https://github.com/PKizzle/dynamic-prefix-operator/actions/workflows/docker.yaml)
-[![Latest Release](https://img.shields.io/github/v/release/PKizzle/dynamic-prefix-operator?label=latest%20release&sort=semver)](https://github.com/PKizzle/dynamic-prefix-operator/releases/latest)
+[![Tests](https://github.com/jr42/dynamic-prefix-operator/actions/workflows/test.yml/badge.svg)](https://github.com/jr42/dynamic-prefix-operator/actions/workflows/test.yml)
+[![Build](https://github.com/jr42/dynamic-prefix-operator/actions/workflows/docker.yaml/badge.svg)](https://github.com/jr42/dynamic-prefix-operator/actions/workflows/docker.yaml)
+[![Latest Release](https://img.shields.io/github/v/release/jr42/dynamic-prefix-operator?label=latest%20release&sort=semver)](https://github.com/jr42/dynamic-prefix-operator/releases/latest)
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/dynamic-prefix-operator)](https://artifacthub.io/packages/search?repo=dynamic-prefix-operator)
 
 A Kubernetes operator that manages dynamic IPv6 prefix delegation for bare-metal and home/SOHO Kubernetes clusters.
@@ -56,16 +56,16 @@ But all of this assumes **stable IP addressing**. Cloud providers give you stati
 
 ```bash
 # Using the Helm repository
-helm repo add dynamic-prefix-operator https://pkizzle.github.io/dynamic-prefix-operator
+helm repo add dynamic-prefix-operator https://jr42.github.io/dynamic-prefix-operator
 helm repo update
 helm install dynamic-prefix-operator dynamic-prefix-operator/dynamic-prefix-operator
 
 # Or using Helm OCI
 helm install dynamic-prefix-operator \
-  oci://ghcr.io/pkizzle/dynamic-prefix-operator/helm/dynamic-prefix-operator
+  oci://ghcr.io/jr42/dynamic-prefix-operator/helm/dynamic-prefix-operator
 
 # Or using kubectl
-kubectl apply -f https://github.com/pkizzle/dynamic-prefix-operator/releases/latest/download/install.yaml
+kubectl apply -f https://github.com/jr42/dynamic-prefix-operator/releases/latest/download/install.yaml
 ```
 
 ### Operator HA

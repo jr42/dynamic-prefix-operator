@@ -34,7 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	"github.com/pkizzle/dynamic-prefix-operator/internal/prefix"
+	"github.com/jr42/dynamic-prefix-operator/internal/prefix"
 )
 
 type poolBackend interface {

@@ -3,7 +3,7 @@
 package v1alpha1
 
 import (
-	apiv1alpha1 "github.com/pkizzle/dynamic-prefix-operator/api/v1alpha1"
+	apiv1alpha1 "github.com/jr42/dynamic-prefix-operator/api/v1alpha1"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 

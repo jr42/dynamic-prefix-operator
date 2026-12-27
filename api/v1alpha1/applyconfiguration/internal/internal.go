@@ -23,19 +23,19 @@ func Parser() *typed.Parser {
 var parserOnce sync.Once
 var parser *typed.Parser
 var schemaYAML = typed.YAMLObject(`types:
-- name: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.AcquisitionSpec
+- name: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.AcquisitionSpec
   map:
     fields:
     - name: dhcpv6pd
       type:
-        namedType: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.DHCPv6PDSpec
+        namedType: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.DHCPv6PDSpec
     - name: prefixFilter
       type:
-        namedType: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.PrefixFilterSpec
+        namedType: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.PrefixFilterSpec
     - name: routerAdvertisement
       type:
-        namedType: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.RouterAdvertisementSpec
-- name: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.AddressRangeSpec
+        namedType: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.RouterAdvertisementSpec
+- name: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.AddressRangeSpec
   map:
     fields:
     - name: end
@@ -47,7 +47,7 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: start
       type:
         scalar: string
-- name: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.AddressRangeStatus
+- name: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.AddressRangeStatus
   map:
     fields:
     - name: cidr
@@ -62,7 +62,7 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: start
       type:
         scalar: string
-- name: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.DHCPv6PDSpec
+- name: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.DHCPv6PDSpec
   map:
     fields:
     - name: interface
@@ -71,7 +71,7 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: requestedPrefixLength
       type:
         scalar: numeric
-- name: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.DynamicPrefix
+- name: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.DynamicPrefix
   map:
     fields:
     - name: apiVersion
@@ -85,21 +85,21 @@ var schemaYAML = typed.YAMLObject(`types:
         namedType: io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta
     - name: spec
       type:
-        namedType: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.DynamicPrefixSpec
+        namedType: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.DynamicPrefixSpec
     - name: status
       type:
-        namedType: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.DynamicPrefixStatus
-- name: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.DynamicPrefixSpec
+        namedType: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.DynamicPrefixStatus
+- name: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.DynamicPrefixSpec
   map:
     fields:
     - name: acquisition
       type:
-        namedType: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.AcquisitionSpec
+        namedType: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.AcquisitionSpec
     - name: addressRanges
       type:
         list:
           elementType:
-            namedType: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.AddressRangeSpec
+            namedType: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.AddressRangeSpec
           elementRelationship: associative
           keys:
           - name
@@ -107,21 +107,21 @@ var schemaYAML = typed.YAMLObject(`types:
       type:
         list:
           elementType:
-            namedType: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.SubnetSpec
+            namedType: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.SubnetSpec
           elementRelationship: associative
           keys:
           - name
     - name: transition
       type:
-        namedType: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.TransitionSpec
-- name: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.DynamicPrefixStatus
+        namedType: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.TransitionSpec
+- name: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.DynamicPrefixStatus
   map:
     fields:
     - name: addressRanges
       type:
         list:
           elementType:
-            namedType: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.AddressRangeStatus
+            namedType: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.AddressRangeStatus
           elementRelationship: atomic
     - name: conditions
       type:
@@ -138,21 +138,21 @@ var schemaYAML = typed.YAMLObject(`types:
       type:
         list:
           elementType:
-            namedType: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.PrefixHistoryEntry
+            namedType: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.PrefixHistoryEntry
           elementRelationship: atomic
     - name: leaseExpiresAt
       type:
         namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Time
     - name: prefixSource
       type:
-        namedType: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.PrefixSource
+        namedType: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.PrefixSource
     - name: subnets
       type:
         list:
           elementType:
-            namedType: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.SubnetStatus
+            namedType: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.SubnetStatus
           elementRelationship: atomic
-- name: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.PrefixFilterSpec
+- name: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.PrefixFilterSpec
   map:
     fields:
     - name: maxPrefixLength
@@ -165,7 +165,7 @@ var schemaYAML = typed.YAMLObject(`types:
       type:
         scalar: boolean
       default: true
-- name: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.PrefixHistoryEntry
+- name: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.PrefixHistoryEntry
   map:
     fields:
     - name: acquiredAt
@@ -182,12 +182,12 @@ var schemaYAML = typed.YAMLObject(`types:
         scalar: string
     - name: state
       type:
-        namedType: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.PrefixState
-- name: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.PrefixSource
+        namedType: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.PrefixState
+- name: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.PrefixSource
   scalar: string
-- name: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.PrefixState
+- name: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.PrefixState
   scalar: string
-- name: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.RouterAdvertisementSpec
+- name: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.RouterAdvertisementSpec
   map:
     fields:
     - name: enabled
@@ -203,7 +203,7 @@ var schemaYAML = typed.YAMLObject(`types:
           elementType:
             scalar: string
           elementRelationship: associative
-- name: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.SubnetBGPSpec
+- name: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.SubnetBGPSpec
   map:
     fields:
     - name: advertise
@@ -212,12 +212,12 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: community
       type:
         scalar: string
-- name: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.SubnetSpec
+- name: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.SubnetSpec
   map:
     fields:
     - name: bgp
       type:
-        namedType: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.SubnetBGPSpec
+        namedType: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.SubnetBGPSpec
     - name: name
       type:
         scalar: string
@@ -228,7 +228,7 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: prefixLength
       type:
         scalar: numeric
-- name: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.SubnetStatus
+- name: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.SubnetStatus
   map:
     fields:
     - name: bgpAdvertisement
@@ -240,9 +240,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: name
       type:
         scalar: string
-- name: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.TransitionMode
+- name: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.TransitionMode
   scalar: string
-- name: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.TransitionSpec
+- name: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.TransitionSpec
   map:
     fields:
     - name: maxPrefixHistory
@@ -251,7 +251,7 @@ var schemaYAML = typed.YAMLObject(`types:
       default: 2
     - name: mode
       type:
-        namedType: com.github.pkizzle.dynamic-prefix-operator.api.v1alpha1.TransitionMode
+        namedType: com.github.jr42.dynamic-prefix-operator.api.v1alpha1.TransitionMode
       default: simple
 - name: io.k8s.apimachinery.pkg.apis.meta.v1.Condition
   map:

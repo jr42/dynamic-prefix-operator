@@ -13,7 +13,7 @@ permissions:
 
 env:
   REGISTRY: ghcr.io
-  HELM_REPO_URL: https://pkizzle.github.io/dynamic-prefix-operator
+  HELM_REPO_URL: https://jr42.github.io/dynamic-prefix-operator
 
 jobs:
   release:

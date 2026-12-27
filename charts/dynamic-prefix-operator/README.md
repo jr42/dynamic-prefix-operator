@@ -12,14 +12,14 @@ A Helm chart for deploying the Dynamic Prefix Operator - a Kubernetes operator t
 
 ```bash
 # Add the repository
-helm repo add dynamic-prefix-operator https://pkizzle.github.io/dynamic-prefix-operator
+helm repo add dynamic-prefix-operator https://jr42.github.io/dynamic-prefix-operator
 helm repo update
 
 # Install the chart
 helm install dynamic-prefix-operator dynamic-prefix-operator/dynamic-prefix-operator
 
 # Or install from OCI
-helm install dynamic-prefix-operator oci://ghcr.io/pkizzle/dynamic-prefix-operator/helm/dynamic-prefix-operator
+helm install dynamic-prefix-operator oci://ghcr.io/jr42/dynamic-prefix-operator/helm/dynamic-prefix-operator
 
 # Or install from local directory
 helm install dynamic-prefix-operator ./charts/dynamic-prefix-operator
@@ -82,7 +82,7 @@ helm install dynamic-prefix-operator ./charts/dynamic-prefix-operator \
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `replicaCount` | Number of replicas (`2+` enables warm-standby HA) | `1` |
-| `image.repository` | Image repository | `ghcr.io/pkizzle/dynamic-prefix-operator` |
+| `image.repository` | Image repository | `ghcr.io/jr42/dynamic-prefix-operator` |
 | `image.tag` | Image tag | Chart appVersion |
 | `image.pullPolicy` | Image pull policy | `IfNotPresent` |
 
