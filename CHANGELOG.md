@@ -7,6 +7,11 @@ Versions v0.0.3 to v0.0.26 were released from
 That work was merged back into this repository after v0.0.26. Their entries
 below are kept as written, so "upstream" and links in them mean the fork's view.
 
+## Unreleased
+
+- Docs: how to keep ArgoCD from resetting the fields the operator fills. The
+  examples no longer set `blocks: []`, which emptied the pool on every sync.
+
 ## v0.1.0 - 2026-12-27
 
 This release brings the development of

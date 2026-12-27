@@ -56,6 +56,11 @@ Namespace: {{ .Release.Namespace }}
      dynamic-prefix.io/name=my-prefix \
      dynamic-prefix.io/subnet=loadbalancers
 
+   If ArgoCD applies these resources, leave spec.blocks out of
+   CiliumLoadBalancerIPPool manifests. For the other kinds, ignore the field the
+   operator fills and set RespectIgnoreDifferences=true. Otherwise each sync
+   resets it. See https://github.com/jr42/dynamic-prefix-operator#using-argocd
+
 == Supported Annotations ==
 
 - dynamic-prefix.io/name: References the DynamicPrefix CR

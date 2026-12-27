@@ -163,7 +163,9 @@ spec:
       prefixLength: 64
 ```
 
-Then annotate resources you want the operator to manage.
+Then annotate resources you want the operator to manage. If ArgoCD applies them,
+read [Using ArgoCD](https://github.com/jr42/dynamic-prefix-operator#using-argocd) first: a sync
+can otherwise reset the fields the operator fills.
 
 ### Cilium
 
@@ -175,8 +177,7 @@ metadata:
   annotations:
     dynamic-prefix.io/name: home-ipv6
     dynamic-prefix.io/subnet: loadbalancers
-spec:
-  blocks: []  # Managed by operator
+spec: {}  # The operator adds spec.blocks
 ```
 
 ### MetalLB

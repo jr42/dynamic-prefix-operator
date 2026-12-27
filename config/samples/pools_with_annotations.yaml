@@ -4,6 +4,10 @@
 # This follows the 1Password Operator pattern where target resources
 # reference the source via annotations, rather than requiring a
 # separate binding resource.
+#
+# Using ArgoCD? externalCIDRs, addresses and cidr are required fields, so they
+# need ignoreDifferences plus RespectIgnoreDifferences=true. See "Using ArgoCD"
+# in the README.
 
 # =============================================================================
 # Mode 1: Address Range Examples (Recommended)
@@ -23,15 +27,16 @@ metadata:
 
     # Which address range from the DynamicPrefix to use
     dynamic-prefix.io/address-range: loadbalancers
-spec:
-  # The operator manages this - it will populate/update with start/stop addresses
-  # based on the calculated range from the DynamicPrefix resource
-  blocks: []
-
-  # You can still add static configuration
-  # serviceSelector:
-  #   matchLabels:
-  #     io.cilium/lb-ipam: ipv6
+# The operator adds spec.blocks, with start/stop addresses based on the
+# calculated range from the DynamicPrefix resource. Leave it out here: with
+# ArgoCD, "blocks: []" would empty the pool on every sync.
+#
+# You can still add static configuration, for example:
+# spec:
+#   serviceSelector:
+#     matchLabels:
+#       io.cilium/lb-ipam: ipv6
+spec: {}
 
 ---
 # Multiple pools using different address ranges
@@ -43,7 +48,6 @@ metadata:
     dynamic-prefix.io/name: multi-range
     dynamic-prefix.io/address-range: metallb
 spec:
-  blocks: []
   serviceSelector:
     matchLabels:
       metallb.universe.tf/address-pool: ipv6
@@ -57,7 +61,6 @@ metadata:
     dynamic-prefix.io/name: multi-range
     dynamic-prefix.io/address-range: egress
 spec:
-  blocks: []
   serviceSelector:
     matchLabels:
       egress: "true"
@@ -76,8 +79,7 @@ metadata:
   annotations:
     dynamic-prefix.io/name: advanced-ipv6
     dynamic-prefix.io/subnet: loadbalancers
-spec:
-  blocks: []
+spec: {}
 
 ---
 # Cilium LoadBalancer IP Pool for DMZ services (Mode 2)
@@ -89,7 +91,6 @@ metadata:
     dynamic-prefix.io/name: advanced-ipv6
     dynamic-prefix.io/subnet: dmz
 spec:
-  blocks: []
   serviceSelector:
     matchLabels:
       zone: dmz
