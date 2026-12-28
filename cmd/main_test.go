@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
@@ -112,5 +113,25 @@ func TestParsePrefixListNamespaces(t *testing.T) {
 	kubevip := &types.NamespacedName{Namespace: "kube-system", Name: "kubevip"}
 	if _, err := parsePrefixListNamespaces("network,kube-system", kubevip); err == nil {
 		t.Fatal("expected the kube-vip ConfigMap's namespace to be rejected")
+	}
+}
+
+func TestValidateLeaderElectionTimings(t *testing.T) {
+	const s = time.Second
+	for _, tc := range []struct {
+		name                   string
+		lease, deadline, retry time.Duration
+		wantErr                bool
+	}{
+		{"flag defaults", 15 * s, 10 * s, 2 * s, false},
+		{"relaxed", 60 * s, 40 * s, 10 * s, false},
+		{"leader stops as the lease expires", 15 * s, 10 * s, 5 * s, true},
+		{"leader outlives the lease", 15 * s, 10 * s, 6 * s, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validateLeaderElectionTimings(tc.lease, tc.deadline, tc.retry); (err != nil) != tc.wantErr {
+				t.Fatalf("error = %v, wantErr %v", err, tc.wantErr)
+			}
+		})
 	}
 }
