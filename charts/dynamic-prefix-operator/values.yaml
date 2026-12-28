@@ -104,6 +104,16 @@ config:
   # -- Enable leader election for HA deployments
   leaderElection:
     enabled: true
+    # -- How long standby replicas wait after the last observed renewal before
+    # they take over. Must be longer than retryPeriod plus renewDeadline; the
+    # operator refuses to start otherwise.
+    leaseDuration: 15s
+    # -- How long the leader keeps trying to renew before it gives up and exits.
+    # Raise it to ride out longer API server outages.
+    renewDeadline: 10s
+    # -- Time between renewals. The leader writes its Lease, and so etcd, once
+    # per period.
+    retryPeriod: 2s
 
   # -- Metrics configuration
   metrics:

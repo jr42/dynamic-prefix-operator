@@ -47,6 +47,15 @@ spec:
           args:
             {{- if .Values.config.leaderElection.enabled }}
             - --leader-elect=true
+            {{- with .Values.config.leaderElection.leaseDuration }}
+            - --leader-elect-lease-duration={{ . }}
+            {{- end }}
+            {{- with .Values.config.leaderElection.renewDeadline }}
+            - --leader-elect-renew-deadline={{ . }}
+            {{- end }}
+            {{- with .Values.config.leaderElection.retryPeriod }}
+            - --leader-elect-retry-period={{ . }}
+            {{- end }}
             {{- end }}
             {{- if .Values.config.metrics.enabled }}
             - --metrics-bind-address={{ .Values.config.metrics.bindAddress }}

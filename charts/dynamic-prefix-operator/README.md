@@ -75,6 +75,20 @@ helm install dynamic-prefix-operator ./charts/dynamic-prefix-operator \
   --set config.leaderElection.enabled=true
 ```
 
+The timings under `config.leaderElection` trade a fast takeover against etcd
+writes and tolerance for API server outages:
+
+- After a crash, a standby takes over within `leaseDuration` plus `retryPeriod`.
+- The leader survives an outage of roughly `renewDeadline` minus one or two
+  `retryPeriod`s. After that it exits and restarts.
+- `retryPeriod` plus `renewDeadline` must be shorter than `leaseDuration`, so
+  that a cut-off leader stops before a standby takes over. The operator refuses
+  to start otherwise.
+
+For example, `60s`, `40s` and `10s` write a fifth as often as the defaults and
+survive outages of about 20 to 30 seconds, while a takeover after a crash can
+take 70 seconds.
+
 ## Parameters
 
 ### General
@@ -96,6 +110,9 @@ Pool backend watches are discovered automatically from installed CRDs. ServiceSy
 |-----------|-------------|---------|
 | `config.logLevel` | Log level | `info` |
 | `config.leaderElection.enabled` | Enable leader election for multi-replica deployments | `true` |
+| `config.leaderElection.leaseDuration` | How long standbys wait after the last observed renewal before taking over | `15s` |
+| `config.leaderElection.renewDeadline` | How long the leader keeps trying to renew before it exits | `10s` |
+| `config.leaderElection.retryPeriod` | Time between renewals, each of which is an etcd write | `2s` |
 | `config.metrics.enabled` | Enable metrics endpoint | `true` |
 | `config.serviceSync.cacheLabelSelector` | Optional label selector for the Service informer cache | `""` |
 

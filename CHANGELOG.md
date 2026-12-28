@@ -9,6 +9,12 @@ below are kept as written, so "upstream" and links in them mean the fork's view.
 
 ## Unreleased
 
+- The leader election timings are configurable, with
+  `--leader-elect-lease-duration`, `--leader-elect-renew-deadline` and
+  `--leader-elect-retry-period`, or `config.leaderElection` in the chart. The
+  leader renews its lease every 2 s by default instead of every 4 s, which is
+  controller-runtime's default; set `retryPeriod: 4s` to keep the longer period.
+  The operator refuses to start with timings that could let two replicas lead.
 - Docs: how to keep ArgoCD from resetting the fields the operator fills. The
   examples no longer set `blocks: []`, which emptied the pool on every sync.
 
